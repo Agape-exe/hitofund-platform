@@ -2,7 +2,12 @@
 
 Responsable: Estudiante 2 (token, MetaMask e integración blockchain).
 
-Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy funciona con un **adaptador mock** que simula MetaMask y los contratos en el navegador. Cuando exista el adaptador blockchain, las pantallas no tendrán que cambiar.
+Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy funciona con un **adaptador mock** que simula MetaMask y los contratos en el navegador. El **adaptador blockchain** ya cubre la billetera y la red (ver la [sección 9](#9-billetera-y-red-en-modo-blockchain)); el token y los contratos siguen pendientes. Las pantallas no tendrán que cambiar.
+
+> **Cambios en archivos compartidos** (`frontend/shared/api/` y `frontend/shared/mocks/`):
+> - `obtenerSaldoEth` y `obtenerTiempo` ahora lanzan `RED_INCORRECTA` fuera de Sepolia, **también en el mock**. Si una pantalla los usa, debe capturar ese error.
+> - Códigos nuevos: `SIN_BILLETERA` y `SEPOLIA_NO_ANADIDA`. Cambió el texto de `NO_IMPLEMENTADO`.
+> - El panel de simulación muestra "No disponible en otra red" en lugar de la hora cuando se simula otra red.
 
 > **Versión provisional de los contratos.** La interfaz se basa en la última versión de `HitoFund.sol`, `HitoFundTypes.sol` y `HitoFundToken.sol` que entregó el Estudiante 1 (16/12/2026). Esa versión todavía no está en el repositorio. Cuando suba la oficial, hay que compararla con la [lista de dependencias](#dependencias-del-contrato-provisional) del final.
 
@@ -116,14 +121,14 @@ La documentación completa, con tipos JSDoc, está en [`frontend/shared/api/inte
 | `obtenerCuenta()` | dirección o `null` | `eth_accounts` |
 | `obtenerRed()` | `{ chainId, nombre, esCorrecta }` | `eth_chainId` (Sepolia = 11155111) |
 | `cambiarRed()` | — | `wallet_switchEthereumChain` |
-| `obtenerTiempo()` | segundos | `timestamp` del último bloque |
+| `obtenerTiempo()` | segundos (`RED_INCORRECTA` fuera de Sepolia) | `timestamp` del último bloque |
 | `escuchar(tipo, fn)` | función para dejar de escuchar | `tipo`: `'cuenta'`, `'red'` o `'datos'` |
 
 ### Token htPEN
 
 | Función | Devuelve | Respaldo |
 |---|---|---|
-| `obtenerSaldoEth(direccion?)` | `bigint` (wei) | `eth_getBalance` |
+| `obtenerSaldoEth(direccion?)` | `bigint` (wei; `RED_INCORRECTA` fuera de Sepolia) | `eth_getBalance` |
 | `obtenerSaldoToken(direccion?)` | `bigint` | `balanceOf` |
 | `obtenerAllowance(direccion?)` | `bigint` | `allowance(cuenta, HitoFund)` |
 | `autorizarTokens(monto, opciones?)` | `ResultadoTx` | `approve(HitoFund, monto)`: **fija** el valor, no lo suma |
@@ -186,7 +191,7 @@ await api.crearProyecto(
   - `origen`: `'contrato'`, `'billetera'`, `'red'`, `'validacion'` o `'adaptador'`.
   - `motivoContrato`: texto exacto del `require`, o `null`.
 
-  Los códigos del contrato están en `ERRORES_CONTRATO` (`contrato.js`). Los propios de la interfaz están en `ERRORES_PROPIOS` (`errores.js`): `BILLETERA_NO_CONECTADA`, `FIRMA_RECHAZADA`, `RED_INCORRECTA`, `FORMATO_INVALIDO`, `NO_IMPLEMENTADO`, `MODO_SIMULACION` y `DESCONOCIDO`.
+  Los códigos del contrato están en `ERRORES_CONTRATO` (`contrato.js`). Los propios de la interfaz están en `ERRORES_PROPIOS` (`errores.js`): `BILLETERA_NO_CONECTADA`, `FIRMA_RECHAZADA`, `RED_INCORRECTA`, `SIN_BILLETERA`, `SEPOLIA_NO_ANADIDA`, `FORMATO_INVALIDO`, `NO_IMPLEMENTADO`, `MODO_SIMULACION` y `DESCONOCIDO`.
 
 ---
 
@@ -282,7 +287,7 @@ En `frontend/config/modo.js`:
 
 ```js
 export const MODO = 'mock';        // desarrollo
-// export const MODO = 'blockchain'; // aún no implementado: cada función lanza NO_IMPLEMENTADO
+// export const MODO = 'blockchain'; // solo billetera y red; el resto lanza NO_IMPLEMENTADO
 ```
 
 ---
@@ -291,6 +296,7 @@ export const MODO = 'mock';        // desarrollo
 
 1. Abre `tests/blockchain/index.html` con Live Server.
 2. La página ejecuta las pruebas sola y muestra cuántas pasaron.
+3. Abre también `tests/blockchain/billetera.html`: prueba la billetera y la red con un proveedor simulado, sin MetaMask. Necesita internet para cargar ethers.
 
 Cada prueba usa su propia simulación en memoria, con el reloj fijo, y no toca los datos de `localStorage`.
 
@@ -306,7 +312,7 @@ Las pruebas cubren:
 - los cuatro vencimientos, con los casos límite;
 - los reembolsos proporcionales, incluido el residuo de redondeo;
 - la persistencia y el reinicio;
-- el modo blockchain no implementado.
+- las funciones del modo blockchain todavía no implementadas.
 
 ---
 
@@ -332,7 +338,23 @@ Otras decisiones de este módulo:
 - **Formato de los metadatos.** El JSON de metadatos (`frontend/shared/mocks/archivos/metadatos/*.json`) usa los campos `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`.
 - **`spender` en `Approval`.** En el historial del mock, el evento `Approval` muestra `spender: 'HitoFund'` en lugar de una dirección. Así no se presenta ninguna dirección de contrato como real.
 - **`Transfer` no se registra.** El historial no incluye los `Transfer` del ERC-20.
-- **Lecturas con la red equivocada.** Las lecturas funcionan aunque la billetera esté en otra red; solo se bloquean las escrituras. El adaptador blockchain deberá decidir si lee con su propio RPC.
+- **Lecturas con la red equivocada.** Con otra red se bloquean las escrituras, `obtenerSaldoEth` y `obtenerTiempo`. Las demás lecturas del mock siguen funcionando; en modo blockchain todavía no están implementadas.
+
+---
+
+## 9. Billetera y red en modo blockchain
+
+Funciones implementadas con MetaMask: `conectar`, `desconectar`, `obtenerCuenta`, `obtenerRed`, `cambiarRed`, `obtenerSaldoEth`, `obtenerTiempo` y `escuchar`. Las demás lanzan `NO_IMPLEMENTADO`.
+
+- **ethers.js 6.15.0** se carga desde jsDelivr solo al leer saldo u hora; el modo mock no depende del CDN.
+- **Sin MetaMask:** `obtenerCuenta` devuelve `null`, `escuchar` no avisa nada y el resto lanza `SIN_BILLETERA`.
+- **Cambiar de red:** `wallet_switchEthereumChain` con `0xaa36a7`. Si MetaMask no tiene Sepolia, se lanza `SEPOLIA_NO_ANADIDA`; la app no la añade.
+- **Firma rechazada:** `FIRMA_RECHAZADA`.
+- **Desconectar** olvida la cuenta en esta app (clave `hitofund:billetera-desconectada` en `localStorage`). MetaMask sigue autorizando el sitio hasta que se quite desde la extensión.
+- **`escuchar('datos')`** acepta la suscripción, pero no avisa: aún no hay transacciones.
+- La app nunca pide claves privadas ni frases de recuperación.
+
+Página de prueba: `frontend/wallet/index.html` (con Live Server). Usa siempre el adaptador blockchain, sin cambiar `modo.js`.
 
 ---
 
@@ -505,6 +527,9 @@ frontend/shared/mocks/datos-ejemplo.js     cuentas, proyectos y archivos de ejem
 frontend/shared/mocks/almacenamiento.js    localStorage con bigint y versión
 frontend/shared/mocks/panel-simulacion.js  panel del modo simulación
 frontend/shared/mocks/archivos/            evidencias y metadatos ficticios
-frontend/shared/blockchain/adaptador-blockchain.js  pendiente (NO_IMPLEMENTADO)
+frontend/shared/blockchain/adaptador-blockchain.js  billetera y red; el resto NO_IMPLEMENTADO
+frontend/shared/blockchain/ethers.js       carga de ethers 6.15.0 desde CDN
+frontend/shared/wallet/billetera.js        detección de MetaMask y sus errores
+frontend/wallet/                           página de prueba de billetera
 tests/blockchain/                          pruebas en el navegador
 ```
