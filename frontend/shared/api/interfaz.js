@@ -153,6 +153,7 @@
  * @typedef {object} CuentaSimulada
  * @property {string} direccion
  * @property {string} nombre
+ * @property {boolean} activa  La seleccionada en la billetera simulada (aunque no esté conectada).
  */
 
 /**
