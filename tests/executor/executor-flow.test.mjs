@@ -2,14 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validarProyectoYHitos, puedePresentarEvidencia } from "../../frontend/shared/evidence/validation.js";
 import { parsearMontoToken } from "../../frontend/shared/evidence/money.js";
-import { MockHitoFundAdapter } from "../../frontend/shared/mocks/mock-adapter.js";
-import { RealHitoFundAdapter, HITOFUND_ABI_MINIMO } from "../../frontend/shared/blockchain/real-adapter.js";
-import { CUENTAS_PRUEBA_MOCK, ESTADOS_PROYECTO, ESTADOS_HITO } from "../../frontend/shared/api/constants.js";
+// Interfaz común (Módulo 02). Las pruebas importan los adaptadores directamente, igual que
+// tests/blockchain/, para usar una simulación en memoria con el reloj fijo (sin localStorage).
+import { crearAdaptadorMock } from "../../frontend/shared/mocks/adaptador-mock.js";
+import { almacenamientoEnMemoria } from "../../frontend/shared/mocks/almacenamiento.js";
+import { crearAdaptadorBlockchain } from "../../frontend/shared/blockchain/adaptador-blockchain.js";
+import { verificarAdaptador, METODOS_API } from "../../frontend/shared/api/interfaz.js";
+import { CUENTAS } from "../../frontend/shared/mocks/datos-ejemplo.js";
 
-const EJECUTOR = CUENTAS_PRUEBA_MOCK[0].direccion;
-const OTRO_EJECUTOR = CUENTAS_PRUEBA_MOCK[1].direccion;
-const VERIFICADOR = CUENTAS_PRUEBA_MOCK[2].direccion;
+const EJECUTOR = CUENTAS.ejecutor1;
+const OTRO_EJECUTOR = CUENTAS.ejecutor2;
+const VERIFICADOR = CUENTAS.verificador1;
 const AHORA = 1_800_000_000;
+const DIA = 86400;
+
+/** Simulación nueva en memoria, sin latencia y con el reloj fijo en AHORA. */
+function crearMock() {
+    return crearAdaptadorMock({ almacenamiento: almacenamientoEnMemoria(), latenciaMs: 0, ahoraReal: () => AHORA });
+}
+
+/** Cambia de cuenta en la billetera simulada y la conecta. */
+async function usarCuenta(api, direccion) {
+    await api.simulacion.cambiarCuenta(direccion);
+    await api.conectar();
+}
+
+async function proyectoConHitos(api, id) {
+    return { ...(await api.obtenerProyecto(id)), hitos: await api.obtenerHitos(id) };
+}
 
 function datosBaseValidos() {
     return {
@@ -89,106 +109,116 @@ test("Fechas de hitos desordenadas: rechaza", () => {
     assert.ok(res.errores.some((e) => e.includes("orden cronológico")));
 });
 
-test("Publicación en MockHitoFundAdapter crea proyecto en EsperandoVerificador", async () => {
-    const adapter = new MockHitoFundAdapter({ usarStorage: false });
-    adapter.configurarSimulacion({ latenciaMs: 0 });
-    await adapter.conectarBilletera(EJECUTOR);
+test("Publicación en la interfaz común (mock) crea proyecto en EsperandoVerificador", async () => {
+    const api = crearMock();
+    await usarCuenta(api, EJECUTOR);
 
-    const ahoraReal = Math.floor(Date.now() / 1000);
-    const res = await adapter.crearProyecto({
-        titulo: "Proyecto Test",
-        descripcion: "Descripción test",
-        categoria: 1,
-        verificador: VERIFICADOR,
-        ejecutorNombre: "Ejecutor Test",
-        ejecutorOrganizacion: "Org Test",
-        meta: parsearMontoToken("2400").toString(),
-        fechaLimiteAceptacion: ahoraReal + 86400,
-        fechaLimiteFinanciacion: ahoraReal + 5 * 86400,
-        plazoRevision: 5 * 86400,
-        metadatosURI: "https://drive.google.com/file/d/test/view",
-        metadatosHash: "0x" + "ab".repeat(32),
-        hitos: [
-            { entregable: "H1", criterioAceptacion: "C1", monto: "800000000", fechaLimite: ahoraReal + 10 * 86400 },
-            { entregable: "H2", criterioAceptacion: "C2", monto: "1600000000", fechaLimite: ahoraReal + 20 * 86400 }
+    const res = await api.crearProyecto(
+        {
+            titulo: "Proyecto Test",
+            categoria: "Universitario",
+            verificador: VERIFICADOR,
+            meta: parsearMontoToken("2400"),
+            fechaLimiteAceptacion: AHORA + DIA,
+            fechaLimiteFinanciacion: AHORA + 5 * DIA,
+            plazoRevision: 5 * DIA,
+            metadatosURI: "https://drive.google.com/file/d/test/view",
+            metadatosHash: "0x" + "ab".repeat(32)
+        },
+        [
+            { entregable: "H1", monto: parsearMontoToken("800"), fechaLimite: AHORA + 10 * DIA },
+            { entregable: "H2", monto: parsearMontoToken("1600"), fechaLimite: AHORA + 20 * DIA }
         ]
-    });
+    );
 
-    assert.equal(res.proyecto.estado, ESTADOS_PROYECTO.EsperandoVerificador);
-    assert.match(res.txHash, /^0x[0-9a-f]{64}$/);
+    const proyecto = await api.obtenerProyecto(res.id);
+    assert.equal(proyecto.estado, "EsperandoVerificador");
+    assert.equal(proyecto.ejecutor, EJECUTOR);
+    assert.equal(proyecto.meta, 2_400_000_000n);
+    // El mock no inventa hashes con forma de hash real: los marca como simulados.
+    assert.equal(res.simulado, true);
+    assert.match(res.hash, /^mock-tx-\d+$/);
+    assert.equal(res.enlaceExplorador, null);
 });
 
-test("Transacción rechazada en adaptador Mock: lanza error y no muestra éxito", async () => {
-    const adapter = new MockHitoFundAdapter({ usarStorage: false });
-    adapter.configurarSimulacion({ latenciaMs: 0, simularRechazoTx: true });
-    await adapter.conectarBilletera(EJECUTOR);
+test("Transacción rechazada en el mock: lanza error, no muestra éxito y no cambia el hito", async () => {
+    const api = crearMock();
+    await usarCuenta(api, EJECUTOR);
+    api.simulacion.rechazarSiguienteFirma();
 
     const hashValido = "0x" + "12".repeat(32);
     await assert.rejects(
-        () => adapter.presentarEvidencia(2, 0, "https://drive.google.com/file/d/ev/view", hashValido),
-        /Transacción rechazada/
+        () => api.presentarEvidencia(6, 1, "https://drive.google.com/file/d/ev/view", hashValido),
+        (err) => err.codigo === "FIRMA_RECHAZADA"
     );
+    const hito = (await api.obtenerHitos(6))[1];
+    assert.equal(hito.estado, "Rechazado");
+    assert.equal(hito.intentos, 1);
 });
 
 test("Permisos de evidencia: pendiente, rechazado, futuro, vencido y cuenta incorrecta", async () => {
-    const adapter = new MockHitoFundAdapter({ usarStorage: false });
-    adapter.configurarSimulacion({ latenciaMs: 0 });
-    const p1 = await adapter.obtenerProyecto(1); // Robot velocista: hitoActual = 1 (Rechazado), hito 2 (Pendiente futuro)
-    const p2 = await adapter.obtenerProyecto(2); // IoT: hitoActual = 0 (Pendiente)
-    const ahoraReal = Math.floor(Date.now() / 1000);
+    const api = crearMock();
+    const ahora = await api.obtenerTiempo();
+
+    // Robot velocista (#2): Verificador 1 aprueba el hito 1, así el hito 2 queda Pendiente y actual.
+    await usarCuenta(api, VERIFICADOR);
+    await api.aprobarHito(2);
+    const robot = await proyectoConHitos(api, 2);
+    // Huerto (#6): hito actual = índice 1 (Rechazado); índice 2 Pendiente y futuro.
+    const huerto = await proyectoConHitos(api, 6);
 
     // Hito pendiente actual -> Permite presentar
-    assert.equal(puedePresentarEvidencia(p2, p2.hitos[0], 0, EJECUTOR, ahoraReal).permitido, true);
+    const evPendiente = puedePresentarEvidencia(robot, robot.hitos[1], 1, EJECUTOR, ahora);
+    assert.equal(evPendiente.permitido, true);
+    assert.equal(evPendiente.esReenvio, false);
 
     // Hito rechazado actual -> Permite reenviar
-    const evReenvio = puedePresentarEvidencia(p1, p1.hitos[1], 1, EJECUTOR, ahoraReal);
+    const evReenvio = puedePresentarEvidencia(huerto, huerto.hitos[1], 1, EJECUTOR, ahora);
     assert.equal(evReenvio.permitido, true);
     assert.equal(evReenvio.esReenvio, true);
 
     // Hito futuro -> Impide presentar
-    assert.equal(puedePresentarEvidencia(p1, p1.hitos[2], 2, EJECUTOR, ahoraReal).permitido, false);
+    assert.equal(puedePresentarEvidencia(huerto, huerto.hitos[2], 2, EJECUTOR, ahora).permitido, false);
 
     // Hito vencido -> Impide presentar
-    assert.equal(puedePresentarEvidencia(p2, p2.hitos[0], 0, EJECUTOR, Number(p2.hitos[0].fechaLimite) + 10).permitido, false);
+    assert.equal(puedePresentarEvidencia(robot, robot.hitos[1], 1, EJECUTOR, robot.hitos[1].fechaLimite + 10).permitido, false);
 
     // Cuenta incorrecta -> Impide operar
-    assert.equal(puedePresentarEvidencia(p2, p2.hitos[0], 0, OTRO_EJECUTOR, ahoraReal).permitido, false);
+    assert.equal(puedePresentarEvidencia(robot, robot.hitos[1], 1, OTRO_EJECUTOR, ahora).permitido, false);
 
-    // Reenvío real en el adaptador Mock pasa el hito a EnRevision e incrementa intentos
-    await adapter.conectarBilletera(EJECUTOR);
-    const resEv = await adapter.presentarEvidencia(
+    // Reenvío real en el mock pasa el hito a EnRevision e incrementa intentos
+    await usarCuenta(api, EJECUTOR);
+    const resEv = await api.presentarEvidencia(
+        6,
         1,
-        1,
-        "https://drive.google.com/file/d/robot-hito2-v2/view",
+        "https://drive.google.com/file/d/huerto-hito2-v2/view",
         "0x" + "cd".repeat(32)
     );
-    assert.equal(resEv.hito.estado, ESTADOS_HITO.EnRevision);
-    assert.equal(resEv.intento, 2);
+    const evento = resEv.eventos.find((ev) => ev.nombre === "EvidenciaPresentada");
+    assert.equal(evento.datos.intento, 2);
+    const huertoActualizado = await proyectoConHitos(api, 6);
+    assert.equal(huertoActualizado.hitos[1].estado, "EnRevision");
+    assert.equal(huertoActualizado.hitos[1].intentos, 2);
 
     // Mientras exista revisión vigente (EnRevision), se bloquea nueva presentación
-    const p1Actualizado = await adapter.obtenerProyecto(1);
-    assert.equal(puedePresentarEvidencia(p1Actualizado, p1Actualizado.hitos[1], 1, EJECUTOR, ahoraReal).permitido, false);
+    assert.equal(puedePresentarEvidencia(huertoActualizado, huertoActualizado.hitos[1], 1, EJECUTOR, ahora).permitido, false);
 });
 
-test("RealHitoFundAdapter expone la interfaz completa y ABI compatible sin simular transacciones", () => {
-    const real = new RealHitoFundAdapter();
-    for (const metodo of [
-        "conectarBilletera",
-        "desconectarBilletera",
-        "obtenerCuentaActiva",
-        "obtenerSaldo",
-        "obtenerRol",
-        "obtenerProyectos",
-        "obtenerProyecto",
-        "obtenerHitos",
-        "crearProyecto",
-        "presentarEvidencia",
-        "cancelarProyecto"
-    ]) {
-        assert.equal(typeof real[metodo], "function", `Falta método ${metodo} en RealHitoFundAdapter`);
-    }
-    assert.equal(real.estaConfigurado(), false);
-    assert.ok(HITOFUND_ABI_MINIMO.some((sig) => sig.includes("crearProyecto(")));
-    assert.ok(HITOFUND_ABI_MINIMO.some((sig) => sig.includes("presentarEvidencia(")));
-    assert.equal(real._normalizarErrorTx({ code: "ACTION_REJECTED" }).message, "Transacción rechazada por el usuario en MetaMask.");
+test("Adaptadores mock y blockchain exponen la interfaz común completa sin simular transacciones en blockchain", async () => {
+    // Los dos adaptadores implementan todas las funciones de la interfaz común.
+    assert.doesNotThrow(() => verificarAdaptador(crearMock()));
+    const blockchain = crearAdaptadorBlockchain({ obtenerProveedor: () => null, almacenamiento: null });
+    assert.doesNotThrow(() => verificarAdaptador(blockchain));
+    assert.equal(blockchain.simulacion, null);
+
+    // Las escrituras que usa el ejecutor están respaldadas por la función del contrato correspondiente.
+    assert.match(METODOS_API.crearProyecto, /HitoFund\.crearProyecto/);
+    assert.match(METODOS_API.presentarEvidencia, /HitoFund\.presentarEvidencia/);
+    assert.match(METODOS_API.cancelar, /HitoFund\.cancelar/);
+
+    // Mientras no estén los contratos, el modo blockchain no simula éxito: lanza NO_IMPLEMENTADO.
+    await assert.rejects(
+        () => blockchain.crearProyecto({}, []),
+        (err) => err.codigo === "NO_IMPLEMENTADO"
+    );
 });

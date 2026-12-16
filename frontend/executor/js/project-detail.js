@@ -1,17 +1,22 @@
-import { api } from "../../shared/api/hitofund-api.js";
 import {
+    api,
     ETIQUETAS_CATEGORIA,
     ETIQUETAS_ESTADO_PROYECTO,
-    CLASES_ESTADO_PROYECTO,
-    ESTADOS_PROYECTO,
-    ESTADOS_HITO,
-    ETIQUETAS_ESTADO_HITO,
-    CLASES_ESTADO_HITO,
-    ETHERSCAN_SEPOLIA_BASE
-} from "../../shared/api/constants.js";
+    ETIQUETAS_ESTADO_HITO
+} from "../../shared/api/index.js";
 import { formatearMontoToken } from "../../shared/evidence/money.js";
 import { puedePresentarEvidencia, HASH_CERO } from "../../shared/evidence/validation.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
+import {
+    CLASES_ESTADO_PROYECTO,
+    CLASES_ESTADO_HITO,
+    ETIQUETAS_ROL,
+    ahoraCadena,
+    obtenerProyectoConHitos,
+    cargarMetadatos,
+    obtenerTransacciones,
+    enlaceTransaccion
+} from "./interfaz-ejecutor.js";
 
 function escapeHtml(texto) {
     return String(texto ?? "")
@@ -63,7 +68,7 @@ async function cargarDetalle() {
 
     let p;
     try {
-        p = await api.obtenerProyecto(Number(idParam));
+        p = await obtenerProyectoConHitos(Number(idParam));
     } catch (err) {
         document.getElementById("detail-title").textContent = "Proyecto no encontrado";
         mostrarAlerta("danger", escapeHtml(err.message));
@@ -71,9 +76,19 @@ async function cargarDetalle() {
         return;
     }
 
-    const cuenta = api.obtenerCuentaActiva();
+    const cuenta = await api.obtenerCuenta();
     const esEjecutor = cuenta && p.ejecutor.toLowerCase() === cuenta.toLowerCase();
-    const rolActual = await api.obtenerRol(p.id, cuenta);
+    const rolActual = ETIQUETAS_ROL[await api.obtenerRol(p.id)] || "Visitante";
+    const ahora = await ahoraCadena();
+    // Descripción, nombres y criterios: del JSON de metadatos, solo si su SHA-256 coincide.
+    const metadatos = await cargarMetadatos(p);
+    let transacciones = [];
+    let errorHistorial = "";
+    try {
+        transacciones = await obtenerTransacciones(p.id);
+    } catch (err) {
+        errorHistorial = err.message;
+    }
 
     document.getElementById("detail-title").textContent = `#${p.id} · ${p.titulo}`;
     document.getElementById("detail-subtitle").innerHTML = `
@@ -95,25 +110,25 @@ async function cargarDetalle() {
 
     const hActual = p.hitos[p.hitoActual];
     const evalEvidencia = hActual
-        ? puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta)
+        ? puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta, ahora)
         : { permitido: false, esReenvio: false };
 
-    const ahora = Math.floor(Date.now() / 1000);
     const revisionVigente =
-        p.estado === ESTADOS_PROYECTO.EnEjecucion &&
+        p.estado === "EnEjecucion" &&
         hActual &&
-        hActual.estado === ESTADOS_HITO.EnRevision &&
+        hActual.estado === "EnRevision" &&
         ahora <= Number(hActual.fechaEnvio) + Number(p.plazoRevision);
 
     const puedeCancelar = esEjecutor && (
-        p.estado === ESTADOS_PROYECTO.EsperandoVerificador ||
-        p.estado === ESTADOS_PROYECTO.Financiando ||
-        (p.estado === ESTADOS_PROYECTO.EnEjecucion && !revisionVigente)
+        p.estado === "EsperandoVerificador" ||
+        p.estado === "Financiando" ||
+        (p.estado === "EnEjecucion" && !revisionVigente)
     );
 
     const hitosHtml = p.hitos.map((h, idx) => {
-        const esActual = p.estado === ESTADOS_PROYECTO.EnEjecucion && idx === p.hitoActual;
-        const ev = puedePresentarEvidencia(p, h, idx, cuenta);
+        const esActual = p.estado === "EnEjecucion" && idx === p.hitoActual;
+        const ev = puedePresentarEvidencia(p, h, idx, cuenta, ahora);
+        const criterio = metadatos?.criterios[idx];
         const enlaceEv = h.evidenciaURI
             ? `<a href="${escapeHtml(sanitizarUrlSegura(h.evidenciaURI))}" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>`
             : "Sin entrega";
@@ -130,7 +145,7 @@ async function cargarDetalle() {
                 <td>
                     <strong>${escapeHtml(h.entregable)}</strong>
                     <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.25rem;">
-                        ${escapeHtml(h.criterioAceptacion || "Ver criterio en metadatos JSON")}
+                        ${escapeHtml(criterio || "Ver criterio en metadatos JSON")}
                     </div>
                     ${h.motivoRechazo ? `
                         <div class="hf-alert hf-alert-danger" style="margin: 0.5rem 0 0; padding: 0.45rem 0.65rem; font-size: 0.82rem;">
@@ -163,20 +178,22 @@ async function cargarDetalle() {
         `;
     }).join("");
 
-    const txHtml = (p.transacciones || []).length > 0
-        ? p.transacciones.map((tx) => `
+    const txHtml = transacciones.length > 0
+        ? transacciones.map((tx) => `
             <tr>
                 <td><strong>${escapeHtml(tx.tipo)}</strong></td>
                 <td>${escapeHtml(tx.detalle)}</td>
                 <td>${formatearFecha(tx.fecha)}</td>
                 <td>
-                    <a href="${ETHERSCAN_SEPOLIA_BASE}/tx/${escapeHtml(tx.hash)}" target="_blank" rel="noopener noreferrer" class="hf-mono">
-                        ${escapeHtml(tx.hash.slice(0, 14))}...
-                    </a>
+                    ${enlaceTransaccion(tx.hash)
+                        ? `<a href="${escapeHtml(enlaceTransaccion(tx.hash))}" target="_blank" rel="noopener noreferrer" class="hf-mono">
+                            ${escapeHtml(tx.hash.slice(0, 14))}...
+                        </a>`
+                        : `<span class="hf-mono">${escapeHtml(tx.hash)}</span>`}
                 </td>
             </tr>
         `).join("")
-        : `<tr><td colspan="4" style="color: var(--text-soft);">Sin transacciones registradas en el historial local.</td></tr>`;
+        : `<tr><td colspan="4" style="color: var(--text-soft);">${escapeHtml(errorHistorial || "Sin transacciones registradas en el historial local.")}</td></tr>`;
 
     contentEl.innerHTML = `
         <section class="hf-grid-kpi">
@@ -201,9 +218,9 @@ async function cargarDetalle() {
 
         <section class="hf-form-section">
             <h2 class="hf-section-title">Información general y metadatos</h2>
-            <p style="margin-top: 0;">${escapeHtml(p.descripcion || "Sin descripción local (consultar metadatos JSON en Drive).")}</p>
+            <p style="margin-top: 0;">${escapeHtml(metadatos?.descripcion || "Sin descripción local (consultar metadatos JSON en Drive).")}</p>
             <div class="hf-form-grid" style="font-size: 0.88rem;">
-                <div><strong>Ejecutor / Organización:</strong> ${escapeHtml(p.ejecutorNombre || "—")} · ${escapeHtml(p.ejecutorOrganizacion || "—")}</div>
+                <div><strong>Ejecutor / Organización:</strong> ${escapeHtml(metadatos?.ejecutorNombre || "—")} · ${escapeHtml(metadatos?.ejecutorOrganizacion || "—")}</div>
                 <div><strong>Límite aceptación verificador:</strong> ${formatearFecha(p.fechaLimiteAceptacion)}</div>
                 <div><strong>Metadatos Drive:</strong> <a href="${escapeHtml(sanitizarUrlSegura(p.metadatosURI))}" target="_blank" rel="noopener noreferrer">Abrir JSON en Drive</a></div>
                 <div><strong>Hash SHA-256 metadatos:</strong> <span class="hf-mono">${escapeHtml(p.metadatosHash)}</span></div>
@@ -267,7 +284,7 @@ async function cargarDetalle() {
             btnCancel.disabled = true;
             btnCancel.innerHTML = `<span class="hf-spinner"></span> Cancelando...`;
             try {
-                await api.cancelarProyecto(p.id);
+                await api.cancelar(p.id);
                 await cargarDetalle();
             } catch (err) {
                 mostrarAlerta("danger", escapeHtml(err.message));
@@ -278,13 +295,21 @@ async function cargarDetalle() {
     }
 }
 
+async function refrescar() {
+    try {
+        await cargarDetalle();
+    } catch (err) {
+        mostrarAlerta("danger", escapeHtml(err.message));
+    }
+}
+
 async function init() {
     const headerRoot = document.getElementById("hf-header-root");
     await renderizarHeader(headerRoot, {
         paginaActiva: "detail",
-        onCambioCuenta: () => cargarDetalle()
+        onCambioCuenta: () => refrescar()
     });
-    await cargarDetalle();
+    await refrescar();
 }
 
 init();
