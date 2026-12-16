@@ -1,0 +1,215 @@
+import { api } from "../../shared/api/hitofund-api.js";
+import { ETIQUETAS_ESTADO_HITO, CLASES_ESTADO_HITO, ESTADOS_HITO } from "../../shared/api/constants.js";
+import { calcularHashDetallado } from "../../shared/evidence/hash.js";
+import { formatearMontoToken } from "../../shared/evidence/money.js";
+import {
+    puedePresentarEvidencia,
+    validarEnlaceDrive,
+    esHashBytes32Valido
+} from "../../shared/evidence/validation.js";
+import { renderizarHeader } from "../../shared/navigation/header.js";
+
+function escapeHtml(texto) {
+    return String(texto ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+let proyectoActual = null;
+let indiceHitoActual = 0;
+let hashCalculado = null;
+
+function setBanner(tipo, html) {
+    const el = document.getElementById("ev-status-banner");
+    el.className = `hf-alert hf-alert-${tipo}`;
+    el.innerHTML = html;
+    el.hidden = false;
+}
+
+async function cargarContexto() {
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get("id"));
+    const bannerEl = document.getElementById("ev-status-banner");
+    const formEl = document.getElementById("evidence-form");
+    const contextEl = document.getElementById("ev-context-card");
+
+    if (!id || Number.isNaN(id)) {
+        setBanner("danger", "Falta el identificador de proyecto <code>?id=</code>.");
+        formEl.hidden = true;
+        return;
+    }
+
+    try {
+        proyectoActual = await api.obtenerProyecto(id);
+    } catch (err) {
+        setBanner("danger", escapeHtml(err.message));
+        formEl.hidden = true;
+        return;
+    }
+
+    document.getElementById("btn-back-detail").href = `./project-detail.html?id=${proyectoActual.id}`;
+
+    const hitoParam = params.get("hito");
+    indiceHitoActual = hitoParam !== null && !Number.isNaN(Number(hitoParam))
+        ? Number(hitoParam)
+        : proyectoActual.hitoActual;
+
+    const hito = proyectoActual.hitos[indiceHitoActual];
+    if (!hito) {
+        setBanner("danger", "El hito solicitado no existe en este proyecto.");
+        formEl.hidden = true;
+        return;
+    }
+
+    const cuenta = api.obtenerCuentaActiva();
+    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta);
+
+    contextEl.innerHTML = `
+        <h2 class="hf-section-title">Proyecto #${proyectoActual.id}: ${escapeHtml(proyectoActual.titulo)}</h2>
+        <div class="hf-form-grid" style="font-size: 0.9rem;">
+            <div><strong>Hito:</strong> #${indiceHitoActual + 1} de ${proyectoActual.cantidadHitos} — ${escapeHtml(hito.entregable)}</div>
+            <div><strong>Monto a liberar si se aprueba:</strong> ${formatearMontoToken(hito.monto)}</div>
+            <div>
+                <strong>Estado del hito:</strong>
+                <span class="hf-badge ${CLASES_ESTADO_HITO[hito.estado]}">${escapeHtml(ETIQUETAS_ESTADO_HITO[hito.estado])}</span>
+            </div>
+            <div><strong>Fecha límite:</strong> ${new Date(Number(hito.fechaLimite) * 1000).toLocaleString("es-PE")}</div>
+            <div class="hf-field-full"><strong>Criterio de aceptación:</strong> ${escapeHtml(hito.criterioAceptacion || "Ver metadatos")}</div>
+        </div>
+        ${hito.estado === ESTADOS_HITO.Rechazado && hito.motivoRechazo ? `
+            <div class="hf-alert hf-alert-danger" style="margin-top: 0.9rem; margin-bottom: 0;">
+                <strong>Observación del verificador (motivo del rechazo anterior):</strong><br>
+                ${escapeHtml(hito.motivoRechazo)}
+            </div>
+        ` : ""}
+    `;
+
+    const btnSubmit = document.getElementById("btn-submit-evidence");
+    if (!evaluacion.permitido) {
+        setBanner("warning", `<strong>Operación bloqueada:</strong> ${escapeHtml(evaluacion.motivo)}`);
+        btnSubmit.disabled = true;
+        document.getElementById("ev-file").disabled = true;
+        document.getElementById("ev-drive-url").disabled = true;
+    } else {
+        bannerEl.hidden = true;
+        btnSubmit.disabled = false;
+        document.getElementById("ev-file").disabled = false;
+        document.getElementById("ev-drive-url").disabled = false;
+        btnSubmit.textContent = evaluacion.esReenvio ? "Reenviar evidencia" : "Presentar evidencia";
+    }
+}
+
+async function manejarSeleccionArchivo(e) {
+    const errEl = document.getElementById("err-file");
+    const boxEl = document.getElementById("ev-hash-box");
+    errEl.textContent = "";
+    hashCalculado = null;
+
+    const archivo = e.target.files && e.target.files[0];
+    if (!archivo) {
+        boxEl.hidden = true;
+        return;
+    }
+
+    try {
+        const res = await calcularHashDetallado(archivo);
+        hashCalculado = res.hash;
+        document.getElementById("ev-hash-value").textContent = res.hash;
+        document.getElementById("ev-file-meta").textContent =
+            `Archivo: ${archivo.name} · ${res.tamanoBytes.toLocaleString("es-PE")} bytes` +
+            (res.vacio ? " (ADVERTENCIA: el archivo está vacío, 0 bytes)" : "");
+        boxEl.className = res.vacio ? "hf-alert hf-alert-warning" : "hf-alert hf-alert-success";
+        boxEl.hidden = false;
+    } catch (err) {
+        boxEl.hidden = true;
+        errEl.textContent = err.message;
+    }
+}
+
+function sincronizarEnlaceDrive() {
+    const input = document.getElementById("ev-drive-url");
+    const link = document.getElementById("ev-open-drive");
+    const url = input.value.trim();
+    const res = validarEnlaceDrive(url);
+    if (res.valido) {
+        link.href = url;
+        link.removeAttribute("aria-disabled");
+    } else {
+        link.href = "#";
+        link.setAttribute("aria-disabled", "true");
+    }
+}
+
+async function manejarEnvioEvidencia(e) {
+    e.preventDefault();
+    document.getElementById("err-file").textContent = "";
+    document.getElementById("err-url").textContent = "";
+
+    const cuenta = api.obtenerCuentaActiva();
+    const hito = proyectoActual?.hitos?.[indiceHitoActual];
+    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta);
+    if (!evaluacion.permitido) {
+        setBanner("danger", escapeHtml(evaluacion.motivo));
+        return;
+    }
+
+    if (!esHashBytes32Valido(hashCalculado)) {
+        document.getElementById("err-file").textContent = "Selecciona un archivo válido para calcular su SHA-256.";
+        return;
+    }
+
+    const enlace = document.getElementById("ev-drive-url").value.trim();
+    const resEnlace = validarEnlaceDrive(enlace);
+    if (!resEnlace.valido) {
+        document.getElementById("err-url").textContent = resEnlace.motivo;
+        return;
+    }
+
+    const confirmar = window.confirm(
+        `¿Confirmas ${evaluacion.esReenvio ? "reenviar" : "presentar"} la evidencia del Hito #${indiceHitoActual + 1}?\n` +
+        `Hash SHA-256: ${hashCalculado}`
+    );
+    if (!confirmar) return;
+
+    const btn = document.getElementById("btn-submit-evidence");
+    const textoPrevio = btn.textContent;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
+
+    try {
+        const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado);
+        const receipt = document.getElementById("ev-receipt");
+        receipt.hidden = false;
+        receipt.innerHTML = `
+            <strong>¡Evidencia registrada en estado En revisión!</strong><br>
+            Intento #${res.intento || 1} · Transacción: <span class="hf-mono">${escapeHtml(res.txHash)}</span><br>
+            <div class="hf-actions-row" style="margin-top: 0.7rem;">
+                <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${proyectoActual.id}">Ver detalle del proyecto</a>
+                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(res.etherscanUrl)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>
+            </div>
+        `;
+        await cargarContexto();
+    } catch (err) {
+        setBanner("danger", escapeHtml(err.message));
+        btn.disabled = false;
+        btn.textContent = textoPrevio;
+    }
+}
+
+async function init() {
+    const headerRoot = document.getElementById("hf-header-root");
+    await renderizarHeader(headerRoot, {
+        paginaActiva: "evidence",
+        onCambioCuenta: () => cargarContexto()
+    });
+
+    document.getElementById("ev-file").addEventListener("change", manejarSeleccionArchivo);
+    document.getElementById("ev-drive-url").addEventListener("input", sincronizarEnlaceDrive);
+    document.getElementById("evidence-form").addEventListener("submit", manejarEnvioEvidencia);
+
+    await cargarContexto();
+}
+
+init();

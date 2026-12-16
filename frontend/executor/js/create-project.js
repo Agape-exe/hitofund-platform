@@ -1,0 +1,419 @@
+import { api } from "../../shared/api/hitofund-api.js";
+import { ETIQUETAS_CATEGORIA, CUENTAS_PRUEBA_MOCK } from "../../shared/api/constants.js";
+import {
+    construirMetadatosProyecto,
+    generarMetadatosYHash
+} from "../../shared/evidence/hash.js";
+import {
+    parsearMontoToken,
+    intentarParsearMontoToken,
+    formatearMontoToken
+} from "../../shared/evidence/money.js";
+import {
+    MAX_HITOS,
+    MIN_HITOS,
+    aTimestampSegundos,
+    validarEnlaceDrive,
+    validarProyectoYHitos
+} from "../../shared/evidence/validation.js";
+import { renderizarHeader } from "../../shared/navigation/header.js";
+
+function toLocalDatetimeInput(unixSeconds) {
+    const d = new Date(unixSeconds * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function escapeHtml(texto) {
+    return String(texto ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+let hitosState = [];
+let metadataCongelada = null; // { jsonExacto, hash, tamanoBytes }
+
+function invalidarMetadatos() {
+    if (!metadataCongelada) return;
+    metadataCongelada = null;
+    document.getElementById("metadata-preview-box").hidden = true;
+    document.getElementById("btn-download-metadata").disabled = true;
+}
+
+function leerDatosFormulario() {
+    return {
+        titulo: document.getElementById("titulo").value,
+        categoria: document.getElementById("categoria").value,
+        descripcion: document.getElementById("descripcion").value,
+        meta: document.getElementById("meta").value,
+        verificadorDireccion: document.getElementById("verificadorDireccion").value,
+        fechaLimiteAceptacion: document.getElementById("fechaLimiteAceptacion").value,
+        fechaLimiteFinanciacion: document.getElementById("fechaLimiteFinanciacion").value,
+        plazoRevisionSegundos: Number(document.getElementById("plazoRevisionDias").value || 0) * 86400,
+        ejecutorNombre: document.getElementById("ejecutorNombre").value,
+        ejecutorOrganizacion: document.getElementById("ejecutorOrganizacion").value,
+        ejecutorDireccion: document.getElementById("ejecutorDireccion").value
+    };
+}
+
+function actualizarResumenHitos() {
+    const summaryEl = document.getElementById("milestones-summary");
+    const metaUnidades = intentarParsearMontoToken(document.getElementById("meta").value);
+
+    let suma = 0n;
+    let todosPositivos = true;
+    for (const h of hitosState) {
+        const m = intentarParsearMontoToken(h.monto);
+        if (m === null || m <= 0n) {
+            todosPositivos = false;
+        } else {
+            suma += m;
+        }
+    }
+
+    if (metaUnidades === null || metaUnidades <= 0n) {
+        summaryEl.className = "hf-alert hf-alert-info";
+        summaryEl.innerHTML = `Suma actual de hitos: <strong>${formatearMontoToken(suma)}</strong>. Ingresa una meta total positiva para verificar la distribución.`;
+        return;
+    }
+
+    const diferencia = metaUnidades - suma;
+    if (diferencia === 0n && todosPositivos && hitosState.length >= MIN_HITOS) {
+        summaryEl.className = "hf-alert hf-alert-success";
+        summaryEl.innerHTML = `Distribución exacta: <strong>${formatearMontoToken(suma)}</strong> de ${formatearMontoToken(metaUnidades)} (${hitosState.length} ${hitosState.length === 1 ? "hito" : "hitos"}).`;
+    } else if (diferencia > 0n) {
+        summaryEl.className = "hf-alert hf-alert-warning";
+        summaryEl.innerHTML = `Suma actual: <strong>${formatearMontoToken(suma)}</strong> / Meta: <strong>${formatearMontoToken(metaUnidades)}</strong> — Falta asignar <strong>${formatearMontoToken(diferencia)}</strong>.`;
+    } else if (diferencia < 0n) {
+        summaryEl.className = "hf-alert hf-alert-danger";
+        summaryEl.innerHTML = `Suma actual: <strong>${formatearMontoToken(suma)}</strong> / Meta: <strong>${formatearMontoToken(metaUnidades)}</strong> — Excede la meta por <strong>${formatearMontoToken(-diferencia)}</strong>.`;
+    } else {
+        summaryEl.className = "hf-alert hf-alert-warning";
+        summaryEl.innerHTML = `Verifica que todos los hitos tengan montos positivos válidos.`;
+    }
+}
+
+function renderizarHitos() {
+    const container = document.getElementById("milestones-container");
+    const btnAdd = document.getElementById("btn-add-milestone");
+    btnAdd.disabled = hitosState.length >= MAX_HITOS;
+
+    container.innerHTML = hitosState.map((h, idx) => `
+        <div class="hf-milestone-item" data-index="${idx}">
+            <div class="hf-milestone-header">
+                <strong>Hito #${idx + 1}</strong>
+                <button type="button" class="hf-btn hf-btn-secondary hf-btn-sm btn-remove-milestone" data-index="${idx}" ${hitosState.length <= MIN_HITOS ? "disabled" : ""}>
+                    Eliminar
+                </button>
+            </div>
+            <div class="hf-form-grid">
+                <div class="hf-field">
+                    <label class="hf-label" for="hito-entregable-${idx}">Nombre o entregable *</label>
+                    <input id="hito-entregable-${idx}" class="hf-input milestone-input" data-field="entregable" data-index="${idx}" type="text" value="${escapeHtml(h.entregable)}" placeholder="Ej. Planos y diseño CAD">
+                    <span class="hf-field-error" data-error-for="hito_${idx}_entregable"></span>
+                </div>
+                <div class="hf-field">
+                    <label class="hf-label" for="hito-monto-${idx}">Monto asignado (htPEN) *</label>
+                    <input id="hito-monto-${idx}" class="hf-input milestone-input" data-field="monto" data-index="${idx}" type="text" inputmode="decimal" value="${escapeHtml(h.monto)}" placeholder="Ej. 800">
+                    <span class="hf-field-error" data-error-for="hito_${idx}_monto"></span>
+                </div>
+                <div class="hf-field">
+                    <label class="hf-label" for="hito-fecha-${idx}">Fecha límite *</label>
+                    <input id="hito-fecha-${idx}" class="hf-input milestone-input" data-field="fechaLimite" data-index="${idx}" type="datetime-local" value="${escapeHtml(h.fechaLimite)}">
+                    <span class="hf-field-error" data-error-for="hito_${idx}_fecha"></span>
+                </div>
+                <div class="hf-field hf-field-full">
+                    <label class="hf-label" for="hito-criterio-${idx}">Criterio de aceptación *</label>
+                    <textarea id="hito-criterio-${idx}" class="hf-textarea milestone-input" data-field="criterioAceptacion" data-index="${idx}" rows="2" placeholder="Condiciones objetivas que el verificador evaluará...">${escapeHtml(h.criterioAceptacion)}</textarea>
+                    <span class="hf-field-error" data-error-for="hito_${idx}_criterio"></span>
+                </div>
+            </div>
+        </div>
+    `).join("");
+
+    container.querySelectorAll(".milestone-input").forEach((el) => {
+        el.addEventListener("input", (e) => {
+            const i = Number(e.target.dataset.index);
+            const field = e.target.dataset.field;
+            hitosState[i][field] = e.target.value;
+            invalidarMetadatos();
+            if (field === "monto") {
+                actualizarResumenHitos();
+            }
+        });
+    });
+
+    container.querySelectorAll(".btn-remove-milestone").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+            if (hitosState.length <= MIN_HITOS) return;
+            const i = Number(e.currentTarget.dataset.index);
+            hitosState.splice(i, 1);
+            invalidarMetadatos();
+            renderizarHitos();
+            actualizarResumenHitos();
+        });
+    });
+
+    actualizarResumenHitos();
+}
+
+function limpiarErroresUI() {
+    document.getElementById("form-global-errors").hidden = true;
+    document.getElementById("form-global-errors").innerHTML = "";
+    document.querySelectorAll("[data-error-for]").forEach((el) => {
+        el.textContent = "";
+    });
+}
+
+function mostrarErroresUI(errores, erroresPorCampo) {
+    const globalEl = document.getElementById("form-global-errors");
+    globalEl.hidden = false;
+    globalEl.innerHTML = `
+        <strong>No se puede continuar. Corrige los siguientes puntos:</strong>
+        <ul style="margin: 0.4rem 0 0 1.2rem;">
+            ${errores.map((e) => `<li>${escapeHtml(e)}</li>`).join("")}
+        </ul>
+    `;
+    for (const [campo, msg] of Object.entries(erroresPorCampo)) {
+        const span = document.querySelector(`[data-error-for="${campo}"]`);
+        if (span) span.textContent = msg;
+    }
+    globalEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function cargarEjemploRobotVelocista() {
+    const ahora = Math.floor(Date.now() / 1000);
+    const dia = 86400;
+
+    document.getElementById("titulo").value = "Robot velocista";
+    document.getElementById("categoria").value = "1";
+    document.getElementById("descripcion").value = "Desarrollo, construcción y pruebas de pista de un robot velocista universitario de competición.";
+    document.getElementById("meta").value = "2400";
+    document.getElementById("verificadorDireccion").value = CUENTAS_PRUEBA_MOCK[2].direccion;
+    document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
+    document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);
+    document.getElementById("plazoRevisionDias").value = "5";
+    document.getElementById("ejecutorNombre").value = "Equipo Robótica Demo";
+    document.getElementById("ejecutorOrganizacion").value = "Universidad Demo";
+
+    hitosState = [
+        {
+            entregable: "Planos y diseño CAD",
+            monto: "800",
+            fechaLimite: toLocalDatetimeInput(ahora + 20 * dia),
+            criterioAceptacion: "Planos CAD 3D, lista de componentes y diagrama de circuito completos."
+        },
+        {
+            entregable: "Construcción del prototipo",
+            monto: "1000",
+            fechaLimite: toLocalDatetimeInput(ahora + 35 * dia),
+            criterioAceptacion: "Prototipo ensamblado con prueba de sensores y movimiento en pista."
+        },
+        {
+            entregable: "Pruebas y entrega final",
+            monto: "600",
+            fechaLimite: toLocalDatetimeInput(ahora + 50 * dia),
+            criterioAceptacion: "Cronometraje oficial en circuito cerrado e informe final."
+        }
+    ];
+    invalidarMetadatos();
+    limpiarErroresUI();
+    renderizarHitos();
+}
+
+async function manejarGenerarMetadatos() {
+    limpiarErroresUI();
+    const cuenta = api.obtenerCuentaActiva();
+    const datos = leerDatosFormulario();
+    const validacion = validarProyectoYHitos(datos, hitosState, cuenta);
+    if (!validacion.valido) {
+        mostrarErroresUI(validacion.errores, validacion.erroresPorCampo);
+        return;
+    }
+
+    const metaUnidades = parsearMontoToken(datos.meta);
+    const metaObj = construirMetadatosProyecto({
+        titulo: datos.titulo,
+        descripcion: datos.descripcion,
+        categoria: Number(datos.categoria),
+        categoriaLabel: ETIQUETAS_CATEGORIA[Number(datos.categoria)],
+        ejecutorNombre: datos.ejecutorNombre,
+        ejecutorOrganizacion: datos.ejecutorOrganizacion,
+        ejecutorDireccion: cuenta,
+        verificadorDireccion: datos.verificadorDireccion,
+        metaTokens: datos.meta,
+        metaUnidadesMinimas: metaUnidades.toString(),
+        fechaLimiteAceptacion: aTimestampSegundos(datos.fechaLimiteAceptacion),
+        fechaLimiteFinanciacion: aTimestampSegundos(datos.fechaLimiteFinanciacion),
+        plazoRevisionSegundos: datos.plazoRevisionSegundos,
+        hitos: hitosState.map((h) => ({
+            entregable: h.entregable,
+            montoTokens: h.monto,
+            montoUnidadesMinimas: parsearMontoToken(h.monto).toString(),
+            fechaLimite: aTimestampSegundos(h.fechaLimite),
+            criterioAceptacion: h.criterioAceptacion
+        }))
+    });
+
+    metadataCongelada = await generarMetadatosYHash(metaObj);
+
+    document.getElementById("metadata-hash-output").textContent = metadataCongelada.hash;
+    document.getElementById("metadata-bytes-output").textContent = String(metadataCongelada.tamanoBytes);
+    document.getElementById("metadata-json-preview").value = metadataCongelada.jsonExacto;
+    document.getElementById("metadata-preview-box").hidden = false;
+    document.getElementById("btn-download-metadata").disabled = false;
+}
+
+function manejarDescargarMetadatos() {
+    if (!metadataCongelada) return;
+    const blob = new Blob([metadataCongelada.jsonExacto], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "hitofund-metadata.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+}
+
+async function manejarPublicacion(e) {
+    e.preventDefault();
+    limpiarErroresUI();
+
+    const cuenta = api.obtenerCuentaActiva();
+    const datos = leerDatosFormulario();
+    const validacion = validarProyectoYHitos(datos, hitosState, cuenta);
+
+    const errores = [...validacion.errores];
+    const erroresPorCampo = { ...validacion.erroresPorCampo };
+
+    if (!metadataCongelada) {
+        errores.push("Debes generar los metadatos JSON y su huella SHA-256 antes de publicar.");
+    }
+
+    const enlaceUri = document.getElementById("metadatosURI").value.trim();
+    const resEnlace = validarEnlaceDrive(enlaceUri);
+    if (!resEnlace.valido) {
+        errores.push(resEnlace.motivo);
+        erroresPorCampo.metadatosURI = resEnlace.motivo;
+    }
+
+    if (errores.length > 0) {
+        mostrarErroresUI(errores, erroresPorCampo);
+        return;
+    }
+
+    const confirmar = window.confirm(
+        `¿Confirmas publicar "${datos.titulo.trim()}" con meta ${datos.meta} htPEN y ${hitosState.length} hitos?\n` +
+        `Hash de metadatos: ${metadataCongelada.hash}`
+    );
+    if (!confirmar) return;
+
+    const btnPublish = document.getElementById("btn-publish");
+    const textoOriginal = btnPublish.innerHTML;
+    btnPublish.disabled = true;
+    btnPublish.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
+
+    try {
+        const payload = {
+            titulo: datos.titulo.trim(),
+            descripcion: datos.descripcion.trim(),
+            categoria: Number(datos.categoria),
+            verificador: datos.verificadorDireccion.trim(),
+            ejecutorNombre: datos.ejecutorNombre.trim(),
+            ejecutorOrganizacion: datos.ejecutorOrganizacion.trim(),
+            meta: parsearMontoToken(datos.meta).toString(),
+            fechaLimiteAceptacion: aTimestampSegundos(datos.fechaLimiteAceptacion),
+            fechaLimiteFinanciacion: aTimestampSegundos(datos.fechaLimiteFinanciacion),
+            plazoRevision: datos.plazoRevisionSegundos,
+            metadatosURI: enlaceUri,
+            metadatosHash: metadataCongelada.hash,
+            hitos: hitosState.map((h) => ({
+                entregable: h.entregable.trim(),
+                criterioAceptacion: h.criterioAceptacion.trim(),
+                monto: parsearMontoToken(h.monto).toString(),
+                fechaLimite: aTimestampSegundos(h.fechaLimite)
+            }))
+        };
+
+        const resultado = await api.crearProyecto(payload);
+        const receiptEl = document.getElementById("publish-receipt");
+        receiptEl.hidden = false;
+        receiptEl.innerHTML = `
+            <strong>¡Proyecto publicado exitosamente!</strong> (Estado inicial: <em>Esperando verificador</em>)<br>
+            ID asignado: <strong>#${resultado.id}</strong><br>
+            Hash de transacción: <span class="hf-mono">${escapeHtml(resultado.txHash)}</span><br>
+            <div class="hf-actions-row" style="margin-top: 0.75rem;">
+                <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${resultado.id}">Ver detalle del proyecto</a>
+                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(resultado.etherscanUrl)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>
+            </div>
+        `;
+        receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (err) {
+        mostrarErroresUI([err.message || "Error al publicar el proyecto."], {});
+    } finally {
+        btnPublish.disabled = false;
+        btnPublish.innerHTML = textoOriginal;
+    }
+}
+
+function sincronizarCuentaUI() {
+    const cuenta = api.obtenerCuentaActiva();
+    document.getElementById("ejecutorDireccion").value = cuenta || "Sin conectar";
+}
+
+async function init() {
+    const headerRoot = document.getElementById("hf-header-root");
+    await renderizarHeader(headerRoot, {
+        paginaActiva: "create",
+        onCambioCuenta: () => sincronizarCuentaUI()
+    });
+    sincronizarCuentaUI();
+
+    const ahora = Math.floor(Date.now() / 1000);
+    const dia = 86400;
+    document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
+    document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);
+
+    hitosState = [
+        {
+            entregable: "",
+            monto: "",
+            fechaLimite: toLocalDatetimeInput(ahora + 20 * dia),
+            criterioAceptacion: ""
+        }
+    ];
+    renderizarHitos();
+
+    // Invalidar hash si se modifica cualquier campo del proyecto
+    document.getElementById("create-project-form").addEventListener("input", (e) => {
+        if (e.target.id !== "metadatosURI" && !e.target.classList.contains("milestone-input")) {
+            invalidarMetadatos();
+        }
+        if (e.target.id === "meta") {
+            actualizarResumenHitos();
+        }
+    });
+
+    document.getElementById("btn-add-milestone").addEventListener("click", () => {
+        if (hitosState.length >= MAX_HITOS) return;
+        hitosState.push({
+            entregable: "",
+            monto: "",
+            fechaLimite: toLocalDatetimeInput(ahora + (20 + hitosState.length * 10) * dia),
+            criterioAceptacion: ""
+        });
+        invalidarMetadatos();
+        renderizarHitos();
+    });
+
+    document.getElementById("btn-load-example").addEventListener("click", cargarEjemploRobotVelocista);
+    document.getElementById("btn-generate-metadata").addEventListener("click", manejarGenerarMetadatos);
+    document.getElementById("btn-download-metadata").addEventListener("click", manejarDescargarMetadatos);
+    document.getElementById("create-project-form").addEventListener("submit", manejarPublicacion);
+}
+
+init();
