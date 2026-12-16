@@ -52,7 +52,7 @@ export function montarPanelSimulacion(api) {
   panel.setAttribute('aria-label', 'Panel del modo simulación');
   panel.innerHTML = `
     <div class="hf-sim__cab" role="button" tabindex="0" title="Plegar o desplegar">
-      <span>🧪 MODO SIMULACIÓN</span><span data-flecha>▾</span>
+      <span>MODO SIMULACIÓN</span><span data-flecha>▾</span>
     </div>
     <div class="hf-sim__cuerpo">
       <div class="hf-sim__aviso">Datos ficticios: no hay MetaMask, red ni tokens reales.</div>

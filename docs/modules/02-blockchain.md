@@ -4,7 +4,7 @@ Responsable: Estudiante 2 (token, MetaMask e integración blockchain).
 
 Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy funciona con un **adaptador mock** que simula MetaMask y los contratos en el navegador. Cuando exista el adaptador blockchain, las pantallas no tendrán que cambiar.
 
-> ⚠️ **Versión provisional de los contratos.** La interfaz se basa en la última versión de `HitoFund.sol`, `HitoFundTypes.sol` y `HitoFundToken.sol` que entregó el Estudiante 1 (16/12/2026). Esa versión todavía no está en el repositorio. Cuando suba la oficial, hay que compararla con la [lista de dependencias](#dependencias-del-contrato-provisional) del final.
+> **Versión provisional de los contratos.** La interfaz se basa en la última versión de `HitoFund.sol`, `HitoFundTypes.sol` y `HitoFundToken.sol` que entregó el Estudiante 1 (16/12/2026). Esa versión todavía no está en el repositorio. Cuando suba la oficial, hay que compararla con la [lista de dependencias](#dependencias-del-contrato-provisional) del final.
 
 ---
 
@@ -30,7 +30,7 @@ for (const p of proyectos) {
 
 - Ábranlo con **Live Server**, con la carpeta raíz del repositorio abierta en VS Code. Los módulos ES no funcionan si el HTML se abre como archivo (`file://`).
 - El modo (mock o blockchain) se elige en `frontend/config/modo.js`. Hoy es `'mock'`.
-- En modo mock aparece un panel amarillo **🧪 MODO SIMULACIÓN** en la esquina inferior derecha. Para ocultarlo en una página: `<meta name="hitofund-panel" content="off">`.
+- En modo mock aparece un panel amarillo **MODO SIMULACIÓN** en la esquina inferior derecha. Para ocultarlo en una página: `<meta name="hitofund-panel" content="off">`.
 
 ### Ejemplos rápidos
 
@@ -221,7 +221,7 @@ Todos los archivos de ejemplo y sus hashes están en `ARCHIVOS` (`frontend/share
 
 ### Panel
 
-Desde el panel 🧪 se puede:
+Desde el panel MODO SIMULACIÓN se puede:
 - **Cambiar de cuenta**, como en MetaMask.
 - **Conectar o desconectar.**
 - **Adelantar el tiempo** (+1 h, +1 d, +7 d) para probar vencimientos.
@@ -310,28 +310,26 @@ Las pruebas cubren:
 
 ---
 
-## 8. Decisiones pendientes del equipo
+## 8. Comportamiento del contrato reflejado en el mock
 
-El mock reproduce el contrato tal como está. Estos puntos **no se cambiaron**: el equipo, con el Estudiante 1, debe decidir si el contrato debe cambiar.
+El mock reproduce el contrato tal como está, incluidos estos casos, que las pantallas deben tener en cuenta:
 
-1. **Los vencimientos de hito o de revisión no tienen una función `resolver…`.** Solo existen `resolverAceptacionVencida` y `resolverFinanciacionVencida`. Cuando vence un hito o su revisión, la salida es `cancelar()`:
+1. **Los vencimientos de hito o de revisión se resuelven con `cancelar()`.** Solo existen `resolverAceptacionVencida` y `resolverFinanciacionVencida`. Cuando vence un hito o su revisión:
    - el verificador o un aportante pueden cancelar solo si `hayVencimiento` es `true`;
    - el ejecutor puede cancelar siempre, salvo durante una revisión vigente.
-
-   ¿Basta con eso, o se quiere una función explícita?
-2. **Una revisión que vence sin respuesta no tiene salida.** Si el verificador no decide dentro de `plazoRevision`:
+2. **Una revisión que vence sin respuesta solo se resuelve cancelando.** Si el verificador no decide dentro de `plazoRevision`:
    - ya no puede aprobar ni rechazar (`PLAZO_REVISION_VENCIDO`, cubierto por una prueba);
    - el ejecutor tampoco puede reenviar, porque el hito sigue `EnRevision`;
    - no hay aprobación automática.
 
-   La única salida es cancelar y reembolsar. ¿Es lo que se quiere?
+   La salida es cancelar y reembolsar.
 3. **El reembolso es proporcional, salvo para el último en retirar**, que recibe además el residuo del redondeo. Por eso `reembolsoDisponible` puede cambiar en una unidad mínima según el orden en que retiren los aportantes. Ejemplo probado: 22 + 22 + 23 = 67.
-4. **El siguiente hito puede nacer vencido.** Si la revisión de un hito termina después de la fecha límite del siguiente, al aprobarlo el siguiente ya está vencido y el ejecutor no puede presentar evidencia (`PLAZO_HITO_VENCIDO`). Solo queda cancelar. El contrato exige fechas de hito crecientes, pero no deja margen para la revisión. Está cubierto por una prueba. ¿Se debe validar al crear el proyecto (por ejemplo, `fechaLimite[i+1] ≥ fechaLimite[i] + plazoRevision`), o advertirlo en el formulario del Estudiante 4?
+4. **El siguiente hito puede nacer vencido.** Si la revisión de un hito termina después de la fecha límite del siguiente, al aprobarlo el siguiente ya está vencido y el ejecutor no puede presentar evidencia (`PLAZO_HITO_VENCIDO`). Solo queda cancelar. El contrato exige fechas de hito crecientes, pero no deja margen para la revisión. Está cubierto por una prueba.
 
-Otras decisiones tomadas en este módulo, para confirmar:
+Otras decisiones de este módulo:
 
 - **Proyecto adicional.** Se añadió un sexto proyecto de ejemplo (Huerto, id 6) además de los pedidos, para que el Estudiante 4 tenga un hito que pueda presentar sin depender de la pantalla del verificador.
-- **Formato de los metadatos.** El formato del JSON (`frontend/shared/mocks/archivos/metadatos/*.json`) es **provisional**: `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`. Lo deben acordar los Estudiantes 3 y 4.
+- **Formato de los metadatos.** El JSON de metadatos (`frontend/shared/mocks/archivos/metadatos/*.json`) usa los campos `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`.
 - **`spender` en `Approval`.** En el historial del mock, el evento `Approval` muestra `spender: 'HitoFund'` en lugar de una dirección. Así no se presenta ninguna dirección de contrato como real.
 - **`Transfer` no se registra.** El historial no incluye los `Transfer` del ERC-20.
 - **Lecturas con la red equivocada.** Las lecturas funcionan aunque la billetera esté en otra red; solo se bloquean las escrituras. El adaptador blockchain deberá decidir si lee con su propio RPC.
@@ -505,7 +503,7 @@ frontend/shared/mocks/motor-contrato.js    simulación de HitoFund y htPEN (depe
 frontend/shared/mocks/adaptador-mock.js    implementación mock de la interfaz
 frontend/shared/mocks/datos-ejemplo.js     cuentas, proyectos y archivos de ejemplo
 frontend/shared/mocks/almacenamiento.js    localStorage con bigint y versión
-frontend/shared/mocks/panel-simulacion.js  panel 🧪
+frontend/shared/mocks/panel-simulacion.js  panel del modo simulación
 frontend/shared/mocks/archivos/            evidencias y metadatos ficticios
 frontend/shared/blockchain/adaptador-blockchain.js  pendiente (NO_IMPLEMENTADO)
 tests/blockchain/                          pruebas en el navegador
