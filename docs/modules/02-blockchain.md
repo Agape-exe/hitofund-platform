@@ -9,6 +9,8 @@ Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantal
 > - Códigos nuevos: `SIN_BILLETERA` y `SEPOLIA_NO_ANADIDA`. Cambió el texto de `NO_IMPLEMENTADO`.
 > - El panel de simulación muestra "No disponible en otra red" en lugar de la hora cuando se simula otra red.
 
+> **Una sola interfaz (16/12/2026).** Las pantallas del ejecutor (Estudiante 4) y su cabecera ya usan solo esta interfaz. Se borraron `frontend/shared/api/hitofund-api.js`, `frontend/shared/api/constants.js`, `frontend/shared/mocks/mock-adapter.js` y `frontend/shared/blockchain/real-adapter.js`: no los importen. `frontend/shared/evidence/validation.js` ahora compara los estados por nombre (`'EnEjecucion'`). Detalles en la [sección 10](#10-pantallas-que-usan-la-interfaz).
+
 > **Versión provisional de los contratos.** La interfaz se basa en la última versión de `HitoFund.sol`, `HitoFundTypes.sol` y `HitoFundToken.sol` que entregó el Estudiante 1 (16/12/2026). Esa versión todavía no está en el repositorio. Cuando suba la oficial, hay que compararla con la [lista de dependencias](#dependencias-del-contrato-provisional) del final.
 
 ---
@@ -335,7 +337,7 @@ El mock reproduce el contrato tal como está, incluidos estos casos, que las pan
 Otras decisiones de este módulo:
 
 - **Proyecto adicional.** Se añadió un sexto proyecto de ejemplo (Huerto, id 6) además de los pedidos, para que el Estudiante 4 tenga un hito que pueda presentar sin depender de la pantalla del verificador.
-- **Formato de los metadatos.** El JSON de metadatos (`frontend/shared/mocks/archivos/metadatos/*.json`) usa los campos `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`.
+- **Formato de los metadatos.** El JSON de metadatos (`frontend/shared/mocks/archivos/metadatos/*.json`) usa los campos `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`. La pantalla de crear proyecto del Estudiante 4 genera otro formato (`hitofund-metadata-v1`, con `hitos[].criterioAceptacion`); falta unificarlo (ver la [sección 10](#10-pantallas-que-usan-la-interfaz)).
 - **`spender` en `Approval`.** En el historial del mock, el evento `Approval` muestra `spender: 'HitoFund'` en lugar de una dirección. Así no se presenta ninguna dirección de contrato como real.
 - **`Transfer` no se registra.** El historial no incluye los `Transfer` del ERC-20.
 - **Lecturas con la red equivocada.** Con otra red se bloquean las escrituras, `obtenerSaldoEth` y `obtenerTiempo`. Las demás lecturas del mock siguen funcionando; en modo blockchain todavía no están implementadas.
@@ -355,6 +357,32 @@ Funciones implementadas con MetaMask: `conectar`, `desconectar`, `obtenerCuenta`
 - La app nunca pide claves privadas ni frases de recuperación.
 
 Página de prueba: `frontend/wallet/index.html` (con Live Server). Usa siempre el adaptador blockchain, sin cambiar `modo.js`.
+
+---
+
+## 10. Pantallas que usan la interfaz
+
+| Módulo | Pantallas | Desde |
+|---|---|---|
+| 04 · Ejecutor (Estudiante 4) | `frontend/executor/` (panel, crear proyecto, detalle, evidencia) y `frontend/shared/navigation/header.js` | 16/12/2026 |
+
+La migración del módulo 04 no agregó funciones a la interfaz ni cambió las reglas del contrato simulado. Lo que la interfaz no entrega tal cual se resolvió dentro del módulo, en `frontend/executor/js/interfaz-ejecutor.js`:
+- clases CSS por estado y texto del rol;
+- proyecto con sus hitos (`obtenerProyecto` + `obtenerHitos`);
+- historial de la pantalla a partir de `obtenerHistorial({ idProyecto })`;
+- descripción, nombres y criterios: del JSON de metadatos, solo si su SHA-256 coincide con `metadatosHash`. Primero se usa una copia local guardada al crear el proyecto (por hash, en `localStorage`, clave `hitofund:ejecutor:metadatos`) y después `metadatosURI`.
+
+El detalle está en la sección 9 de `docs/modules/04-executor.md`.
+
+**Pendientes del equipo:**
+1. **Dónde publicar los metadatos.** La copia local solo existe en el navegador donde se creó el proyecto; las demás cuentas y equipos no la tienen. Y leer Google Drive con `fetch` no sirve tal como está. Comprobado el 16/12/2026 desde `http://127.0.0.1` con un identificador inexistente:
+   - el enlace `/file/d/<id>/view` devuelve la página HTML del visor (no el JSON, así que el hash no coincide);
+   - `/uc?export=download&id=<id>` y `drive.usercontent.google.com/download` los bloquea el navegador por CORS.
+
+   No se probó con un archivo público real. Hay que elegir un lugar que sirva el archivo tal cual y permita CORS.
+2. **Lectura de metadatos en la interfaz.** El Estudiante 5 también la necesitará; hoy vive en el módulo 04.
+3. **Formato único de metadatos** (`criterio` frente a `criterioAceptacion`).
+4. **Enlace al explorador.** `Evento` no trae enlace y no hay una constante con la URL de Etherscan; el módulo 04 lo arma solo en modo blockchain.
 
 ---
 

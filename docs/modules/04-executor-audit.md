@@ -1,5 +1,7 @@
 # Diagnóstico Inicial del Repositorio — Módulo 04 (Ejecutor)
 
+> **Nota (16/12/2026):** este documento describe el estado anterior a la migración a la interfaz común. `hitofund-api.js`, `constants.js`, `mock-adapter.js` y `real-adapter.js` ya no existen; ver la sección 9 de `04-executor.md`.
+
 **Rama actual:** `feature/04-executor` (creada a partir de `develop` / `main`)  
 **Fecha de auditoría:** 2026-12-16  
 **Documento de referencia:** `HitoFund_Distribucion_Detallada_Ilustrada copy.docx`  

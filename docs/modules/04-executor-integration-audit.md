@@ -1,5 +1,7 @@
 # Auditoría Técnica Postimplementación — HitoFund Módulo 04 (Ejecutor)
 
+> **Nota (16/12/2026):** este documento describe el estado anterior a la migración a la interfaz común. `hitofund-api.js`, `constants.js`, `mock-adapter.js` y `real-adapter.js` ya no existen; ver la sección 9 de `04-executor.md`.
+
 **Rama auditada:** `feature/04-executor`  
 **Fecha:** 2026-12-16  
 **Alcance:** Contratos del Módulo 01 (`HitoFund.sol`, `HitoFundTypes.sol`, `HitoFundToken.sol`), adaptadores (`real-adapter.js`, `mock-adapter.js`, `hitofund-api.js`, `constants.js`), utilidades (`hash.js`, `validation.js`, `money.js`) y pantallas (`frontend/executor/*`).
