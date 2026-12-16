@@ -1,0 +1,8 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: Huerto urbano hidropónico
+Hito 1: Estructura NFT instalada
+
+- 4 canales de PVC de 3 m instalados en la azotea.
+- Bomba y temporizador conectados.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.

@@ -1,0 +1,11 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: Robot velocista
+Hito 1: Chasis y motores ensamblados
+
+Informe de avance
+- Chasis de aluminio de 18 x 12 cm cortado y ensamblado.
+- Dos motores N20 de 1000 rpm instalados con soportes impresos en 3D.
+- Prueba en pista recta: 3.1 m/s de velocidad máxima.
+- Fotos y video de la prueba: carpeta compartida del equipo.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.

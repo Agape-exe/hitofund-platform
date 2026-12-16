@@ -1,0 +1,11 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "Robot velocista",
+  "descripcion": "Robot seguidor de línea para la competencia universitaria de robótica.",
+  "hitos": [
+    { "entregable": "Chasis y motores ensamblados", "criterio": "Informe con fotos y una prueba en pista recta de al menos 2 m/s." },
+    { "entregable": "Sensores y control PID calibrados", "criterio": "Video completando el circuito de prueba sin salirse de la línea." },
+    { "entregable": "Participación en la competencia", "criterio": "Constancia de inscripción y resultados oficiales." }
+  ]
+}

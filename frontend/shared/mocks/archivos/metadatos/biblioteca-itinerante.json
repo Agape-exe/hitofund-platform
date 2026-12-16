@@ -1,0 +1,10 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "Biblioteca comunitaria itinerante",
+  "descripcion": "Mototaxi adaptado como biblioteca móvil para cuatro caseríos de la sierra de La Libertad.",
+  "hitos": [
+    { "entregable": "Vehículo adaptado y 300 libros", "criterio": "Fotos del vehículo y lista de libros adquiridos." },
+    { "entregable": "Tres meses de recorridos", "criterio": "Registro de préstamos firmado por cada caserío." }
+  ]
+}

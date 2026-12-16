@@ -1,0 +1,7 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: Huerto urbano hidropónico
+Hito 2: Primera cosecha
+
+- Fotos de 40 plantas de lechuga en crecimiento.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.

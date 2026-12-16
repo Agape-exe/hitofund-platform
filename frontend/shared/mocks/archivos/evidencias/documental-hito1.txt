@@ -1,0 +1,8 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: Documental de música andina
+Hito 1: Guion y plan de rodaje
+
+- Guion de 24 páginas con 6 entrevistas a músicos de Cajamarca y Huamachuco.
+- Plan de rodaje de 10 días con locaciones confirmadas.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.
