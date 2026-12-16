@@ -1,5 +1,4 @@
-import { api } from "../../shared/api/hitofund-api.js";
-import { ETIQUETAS_ESTADO_HITO, CLASES_ESTADO_HITO, ESTADOS_HITO } from "../../shared/api/constants.js";
+import { api, ETIQUETAS_ESTADO_HITO } from "../../shared/api/index.js";
 import { calcularHashDetallado } from "../../shared/evidence/hash.js";
 import { formatearMontoToken } from "../../shared/evidence/money.js";
 import {
@@ -8,6 +7,12 @@ import {
     esHashBytes32Valido
 } from "../../shared/evidence/validation.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
+import {
+    CLASES_ESTADO_HITO,
+    ahoraCadena,
+    obtenerProyectoConHitos,
+    cargarMetadatos
+} from "./interfaz-ejecutor.js";
 
 function escapeHtml(texto) {
     return String(texto ?? "")
@@ -42,7 +47,7 @@ async function cargarContexto() {
     }
 
     try {
-        proyectoActual = await api.obtenerProyecto(id);
+        proyectoActual = await obtenerProyectoConHitos(id);
     } catch (err) {
         setBanner("danger", escapeHtml(err.message));
         formEl.hidden = true;
@@ -63,8 +68,11 @@ async function cargarContexto() {
         return;
     }
 
-    const cuenta = api.obtenerCuentaActiva();
-    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta);
+    const cuenta = await api.obtenerCuenta();
+    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta, await ahoraCadena());
+    // El criterio no está en el contrato: sale del JSON de metadatos si su SHA-256 coincide.
+    const metadatos = await cargarMetadatos(proyectoActual);
+    const criterio = metadatos?.criterios[indiceHitoActual];
 
     contextEl.innerHTML = `
         <h2 class="hf-section-title">Proyecto #${proyectoActual.id}: ${escapeHtml(proyectoActual.titulo)}</h2>
@@ -76,9 +84,9 @@ async function cargarContexto() {
                 <span class="hf-badge ${CLASES_ESTADO_HITO[hito.estado]}">${escapeHtml(ETIQUETAS_ESTADO_HITO[hito.estado])}</span>
             </div>
             <div><strong>Fecha límite:</strong> ${new Date(Number(hito.fechaLimite) * 1000).toLocaleString("es-PE")}</div>
-            <div class="hf-field-full"><strong>Criterio de aceptación:</strong> ${escapeHtml(hito.criterioAceptacion || "Ver metadatos")}</div>
+            <div class="hf-field-full"><strong>Criterio de aceptación:</strong> ${escapeHtml(criterio || "Ver metadatos")}</div>
         </div>
-        ${hito.estado === ESTADOS_HITO.Rechazado && hito.motivoRechazo ? `
+        ${hito.estado === "Rechazado" && hito.motivoRechazo ? `
             <div class="hf-alert hf-alert-danger" style="margin-top: 0.9rem; margin-bottom: 0;">
                 <strong>Observación del verificador (motivo del rechazo anterior):</strong><br>
                 ${escapeHtml(hito.motivoRechazo)}
@@ -147,9 +155,9 @@ async function manejarEnvioEvidencia(e) {
     document.getElementById("err-file").textContent = "";
     document.getElementById("err-url").textContent = "";
 
-    const cuenta = api.obtenerCuentaActiva();
+    const cuenta = await api.obtenerCuenta();
     const hito = proyectoActual?.hitos?.[indiceHitoActual];
-    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta);
+    const evaluacion = puedePresentarEvidencia(proyectoActual, hito, indiceHitoActual, cuenta, await ahoraCadena());
     if (!evaluacion.permitido) {
         setBanner("danger", escapeHtml(evaluacion.motivo));
         return;
@@ -180,14 +188,15 @@ async function manejarEnvioEvidencia(e) {
 
     try {
         const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado);
+        const evento = res.eventos.find((ev) => ev.nombre === "EvidenciaPresentada");
         const receipt = document.getElementById("ev-receipt");
         receipt.hidden = false;
         receipt.innerHTML = `
             <strong>¡Evidencia registrada en estado En revisión!</strong><br>
-            Intento #${res.intento || 1} · Transacción: <span class="hf-mono">${escapeHtml(res.txHash)}</span><br>
+            Intento #${evento?.datos.intento || 1} · Transacción: <span class="hf-mono">${escapeHtml(res.hash)}</span><br>
             <div class="hf-actions-row" style="margin-top: 0.7rem;">
                 <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${proyectoActual.id}">Ver detalle del proyecto</a>
-                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(res.etherscanUrl)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>
+                ${res.enlaceExplorador ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(res.enlaceExplorador)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : ""}
             </div>
         `;
         await cargarContexto();

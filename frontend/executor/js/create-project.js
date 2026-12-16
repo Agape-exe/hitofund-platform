@@ -1,5 +1,4 @@
-import { api } from "../../shared/api/hitofund-api.js";
-import { ETIQUETAS_CATEGORIA, CUENTAS_PRUEBA_MOCK } from "../../shared/api/constants.js";
+import { api, CATEGORIAS, ETIQUETAS_CATEGORIA } from "../../shared/api/index.js";
 import {
     construirMetadatosProyecto,
     generarMetadatosYHash
@@ -17,6 +16,7 @@ import {
     validarProyectoYHitos
 } from "../../shared/evidence/validation.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
+import { ahoraCadena, guardarCopiaMetadatos } from "./interfaz-ejecutor.js";
 
 function toLocalDatetimeInput(unixSeconds) {
     const d = new Date(unixSeconds * 1000);
@@ -183,15 +183,22 @@ function mostrarErroresUI(errores, erroresPorCampo) {
     globalEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function cargarEjemploRobotVelocista() {
-    const ahora = Math.floor(Date.now() / 1000);
+/** Dirección de "Verificador 1" en el modo simulación; vacía en modo blockchain. */
+async function verificadorDeEjemplo() {
+    if (!api.simulacion) return "";
+    const cuentas = await api.simulacion.listarCuentas();
+    return cuentas.find((c) => c.nombre === "Verificador 1")?.direccion || "";
+}
+
+async function cargarEjemploRobotVelocista() {
+    const ahora = await ahoraCadena();
     const dia = 86400;
 
     document.getElementById("titulo").value = "Robot velocista";
     document.getElementById("categoria").value = "1";
     document.getElementById("descripcion").value = "Desarrollo, construcción y pruebas de pista de un robot velocista universitario de competición.";
     document.getElementById("meta").value = "2400";
-    document.getElementById("verificadorDireccion").value = CUENTAS_PRUEBA_MOCK[2].direccion;
+    document.getElementById("verificadorDireccion").value = await verificadorDeEjemplo();
     document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
     document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);
     document.getElementById("plazoRevisionDias").value = "5";
@@ -225,9 +232,9 @@ function cargarEjemploRobotVelocista() {
 
 async function manejarGenerarMetadatos() {
     limpiarErroresUI();
-    const cuenta = api.obtenerCuentaActiva();
+    const cuenta = await api.obtenerCuenta();
     const datos = leerDatosFormulario();
-    const validacion = validarProyectoYHitos(datos, hitosState, cuenta);
+    const validacion = validarProyectoYHitos(datos, hitosState, cuenta, await ahoraCadena());
     if (!validacion.valido) {
         mostrarErroresUI(validacion.errores, validacion.erroresPorCampo);
         return;
@@ -238,7 +245,7 @@ async function manejarGenerarMetadatos() {
         titulo: datos.titulo,
         descripcion: datos.descripcion,
         categoria: Number(datos.categoria),
-        categoriaLabel: ETIQUETAS_CATEGORIA[Number(datos.categoria)],
+        categoriaLabel: ETIQUETAS_CATEGORIA[CATEGORIAS[Number(datos.categoria)]],
         ejecutorNombre: datos.ejecutorNombre,
         ejecutorOrganizacion: datos.ejecutorOrganizacion,
         ejecutorDireccion: cuenta,
@@ -283,9 +290,9 @@ async function manejarPublicacion(e) {
     e.preventDefault();
     limpiarErroresUI();
 
-    const cuenta = api.obtenerCuentaActiva();
+    const cuenta = await api.obtenerCuenta();
     const datos = leerDatosFormulario();
-    const validacion = validarProyectoYHitos(datos, hitosState, cuenta);
+    const validacion = validarProyectoYHitos(datos, hitosState, cuenta, await ahoraCadena());
 
     const errores = [...validacion.errores];
     const erroresPorCampo = { ...validacion.erroresPorCampo };
@@ -318,37 +325,37 @@ async function manejarPublicacion(e) {
     btnPublish.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
 
     try {
-        const payload = {
+        // Struct DatosProyecto del contrato. La descripción, los nombres y los criterios no se
+        // guardan en el contrato: van en el JSON de metadatos (metadatosURI + metadatosHash).
+        const datosProyecto = {
             titulo: datos.titulo.trim(),
-            descripcion: datos.descripcion.trim(),
-            categoria: Number(datos.categoria),
+            categoria: CATEGORIAS[Number(datos.categoria)],
             verificador: datos.verificadorDireccion.trim(),
-            ejecutorNombre: datos.ejecutorNombre.trim(),
-            ejecutorOrganizacion: datos.ejecutorOrganizacion.trim(),
-            meta: parsearMontoToken(datos.meta).toString(),
+            meta: parsearMontoToken(datos.meta),
             fechaLimiteAceptacion: aTimestampSegundos(datos.fechaLimiteAceptacion),
             fechaLimiteFinanciacion: aTimestampSegundos(datos.fechaLimiteFinanciacion),
             plazoRevision: datos.plazoRevisionSegundos,
             metadatosURI: enlaceUri,
-            metadatosHash: metadataCongelada.hash,
-            hitos: hitosState.map((h) => ({
-                entregable: h.entregable.trim(),
-                criterioAceptacion: h.criterioAceptacion.trim(),
-                monto: parsearMontoToken(h.monto).toString(),
-                fechaLimite: aTimestampSegundos(h.fechaLimite)
-            }))
+            metadatosHash: metadataCongelada.hash
         };
+        const hitos = hitosState.map((h) => ({
+            entregable: h.entregable.trim(),
+            monto: parsearMontoToken(h.monto),
+            fechaLimite: aTimestampSegundos(h.fechaLimite)
+        }));
 
-        const resultado = await api.crearProyecto(payload);
+        const resultado = await api.crearProyecto(datosProyecto, hitos);
+        // Copia local del JSON exacto, por su hash, para mostrar descripción y criterios en el detalle.
+        guardarCopiaMetadatos(metadataCongelada.hash, metadataCongelada.jsonExacto);
         const receiptEl = document.getElementById("publish-receipt");
         receiptEl.hidden = false;
         receiptEl.innerHTML = `
             <strong>¡Proyecto publicado exitosamente!</strong> (Estado inicial: <em>Esperando verificador</em>)<br>
             ID asignado: <strong>#${resultado.id}</strong><br>
-            Hash de transacción: <span class="hf-mono">${escapeHtml(resultado.txHash)}</span><br>
+            Hash de transacción: <span class="hf-mono">${escapeHtml(resultado.hash)}</span><br>
             <div class="hf-actions-row" style="margin-top: 0.75rem;">
                 <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${resultado.id}">Ver detalle del proyecto</a>
-                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(resultado.etherscanUrl)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>
+                ${resultado.enlaceExplorador ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(resultado.enlaceExplorador)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : ""}
             </div>
         `;
         receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -360,8 +367,8 @@ async function manejarPublicacion(e) {
     }
 }
 
-function sincronizarCuentaUI() {
-    const cuenta = api.obtenerCuentaActiva();
+async function sincronizarCuentaUI() {
+    const cuenta = await api.obtenerCuenta();
     document.getElementById("ejecutorDireccion").value = cuenta || "Sin conectar";
 }
 
@@ -371,9 +378,9 @@ async function init() {
         paginaActiva: "create",
         onCambioCuenta: () => sincronizarCuentaUI()
     });
-    sincronizarCuentaUI();
+    await sincronizarCuentaUI();
 
-    const ahora = Math.floor(Date.now() / 1000);
+    const ahora = await ahoraCadena();
     const dia = 86400;
     document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
     document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);

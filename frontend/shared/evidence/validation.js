@@ -4,7 +4,6 @@
  */
 
 import { intentarParsearMontoToken, formatearMontoToken } from "./money.js";
-import { ESTADOS_PROYECTO, ESTADOS_HITO } from "../api/constants.js";
 
 export const MAX_HITOS = 10;
 export const MIN_HITOS = 1;
@@ -225,6 +224,9 @@ export function validarProyectoYHitos(datos, hitos, cuentaConectada, ahoraSegund
 /**
  * Evalúa si la cuenta conectada puede presentar (o reenviar) evidencia para un hito específico.
  * Refleja exactamente las precondiciones de `HitoFund.presentarEvidencia()`.
+ * Recibe el proyecto y el hito tal como los entrega la interfaz común (frontend/shared/api/index.js),
+ * con los enums por nombre ('EnEjecucion', 'EnRevision'...). Para comparar plazos, pasa en
+ * `ahoraSegundos` la hora de `api.obtenerTiempo()`.
  *
  * @param {object} proyecto
  * @param {object} hito
@@ -249,23 +251,23 @@ export function puedePresentarEvidencia(
     if (proyecto.ejecutor.toLowerCase() !== cuentaConectada.trim().toLowerCase()) {
         return { permitido: false, esReenvio: false, motivo: "Solo el ejecutor del proyecto puede presentar evidencias." };
     }
-    if (Number(proyecto.estado) !== ESTADOS_PROYECTO.EnEjecucion) {
+    if (proyecto.estado !== "EnEjecucion") {
         return { permitido: false, esReenvio: false, motivo: "El proyecto debe estar en estado 'En ejecución' para presentar evidencias." };
     }
     if (Number(indiceHito) !== Number(proyecto.hitoActual)) {
         return { permitido: false, esReenvio: false, motivo: "Solo se puede presentar evidencia para el hito actual. No se permiten hitos futuros ni ya aprobados." };
     }
-    if (Number(hito.estado) === ESTADOS_HITO.EnRevision) {
+    if (hito.estado === "EnRevision") {
         return { permitido: false, esReenvio: false, motivo: "Ya existe una revisión vigente para este hito. Espera la decisión del verificador." };
     }
-    if (Number(hito.estado) === ESTADOS_HITO.Aprobado) {
+    if (hito.estado === "Aprobado") {
         return { permitido: false, esReenvio: false, motivo: "Este hito ya fue aprobado y pagado." };
     }
     if (ahoraSegundos > Number(hito.fechaLimite)) {
         return { permitido: false, esReenvio: false, motivo: "El plazo de entrega de este hito ha vencido." };
     }
 
-    const esReenvio = Number(hito.estado) === ESTADOS_HITO.Rechazado;
+    const esReenvio = hito.estado === "Rechazado";
     return {
         permitido: true,
         esReenvio,

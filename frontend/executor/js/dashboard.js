@@ -1,15 +1,14 @@
-import { api } from "../../shared/api/hitofund-api.js";
 import {
+    api,
     ETIQUETAS_CATEGORIA,
     ETIQUETAS_ESTADO_PROYECTO,
-    CLASES_ESTADO_PROYECTO,
     ESTADOS_PROYECTO,
-    ESTADOS_HITO,
     ETIQUETAS_ESTADO_HITO
-} from "../../shared/api/constants.js";
+} from "../../shared/api/index.js";
 import { formatearMontoToken, sumarMontos } from "../../shared/evidence/money.js";
 import { puedePresentarEvidencia } from "../../shared/evidence/validation.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
+import { CLASES_ESTADO_PROYECTO, ahoraCadena } from "./interfaz-ejecutor.js";
 
 function escapeHtml(texto) {
     return String(texto ?? "")
@@ -29,14 +28,14 @@ function calcularPorcentaje(parteStr, totalStr) {
 }
 
 function resumenHitosTexto(hitos) {
-    const aprobados = hitos.filter((h) => h.estado === ESTADOS_HITO.Aprobado).length;
-    const enRev = hitos.filter((h) => h.estado === ESTADOS_HITO.EnRevision).length;
-    const rechazados = hitos.filter((h) => h.estado === ESTADOS_HITO.Rechazado).length;
+    const aprobados = hitos.filter((h) => h.estado === "Aprobado").length;
+    const enRev = hitos.filter((h) => h.estado === "EnRevision").length;
+    const rechazados = hitos.filter((h) => h.estado === "Rechazado").length;
     return `${hitos.length} hitos (${aprobados} aprobados · ${enRev} en revisión · ${rechazados} rechazados)`;
 }
 
 async function renderizarDashboard() {
-    const cuenta = api.obtenerCuentaActiva();
+    const cuenta = await api.obtenerCuenta();
     const identityEl = document.getElementById("executor-identity");
     const warningEl = document.getElementById("wallet-warning");
     const container = document.getElementById("projects-container");
@@ -56,17 +55,20 @@ async function renderizarDashboard() {
     warningEl.hidden = true;
     identityEl.innerHTML = `Ejecutor conectado: <span class="hf-mono">${escapeHtml(cuenta)}</span>`;
 
-    const todos = await api.obtenerProyectos();
-    const propios = todos.filter((p) => p.ejecutor.toLowerCase() === cuenta.toLowerCase());
+    const { comoEjecutor } = await api.misProyectos();
+    const propios = await Promise.all(
+        comoEjecutor.map(async (p) => ({ ...p, hitos: await api.obtenerHitos(p.id) }))
+    );
+    const ahora = await ahoraCadena();
 
     // KPIs sobre los proyectos del ejecutor conectado
-    const enEjecucion = propios.filter((p) => p.estado === ESTADOS_PROYECTO.EnEjecucion).length;
+    const enEjecucion = propios.filter((p) => p.estado === "EnEjecucion").length;
     const totalRecaudado = sumarMontos(propios.map((p) => p.recaudado));
     const totalPagado = sumarMontos(propios.map((p) => p.pagado));
     const atencion = propios.filter((p) => {
-        if (p.estado !== ESTADOS_PROYECTO.EnEjecucion) return false;
+        if (p.estado !== "EnEjecucion") return false;
         const hActual = p.hitos[p.hitoActual];
-        return puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta).permitido;
+        return puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta, ahora).permitido;
     }).length;
 
     document.getElementById("kpi-total").textContent = String(propios.length);
@@ -79,7 +81,8 @@ async function renderizarDashboard() {
     const textoFiltro = document.getElementById("filter-busqueda").value.trim().toLowerCase();
 
     const filtrados = propios.filter((p) => {
-        if (estadoFiltro !== "all" && String(p.estado) !== estadoFiltro) return false;
+        // Las opciones del filtro usan el índice del enum (mismo orden que en Solidity).
+        if (estadoFiltro !== "all" && p.estado !== ESTADOS_PROYECTO[Number(estadoFiltro)]) return false;
         if (textoFiltro && !p.titulo.toLowerCase().includes(textoFiltro)) return false;
         return true;
     });
@@ -103,12 +106,12 @@ async function renderizarDashboard() {
         const pctFin = calcularPorcentaje(p.recaudado, p.meta);
         const hActual = p.hitos[p.hitoActual];
         const evaluacion = hActual
-            ? puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta)
+            ? puedePresentarEvidencia(p, hActual, p.hitoActual, cuenta, ahora)
             : { permitido: false, esReenvio: false };
 
         const observacionRechazo = p.hitos
             .map((h, idx) => ({ h, idx }))
-            .filter(({ h }) => h.estado === ESTADOS_HITO.Rechazado && h.motivoRechazo);
+            .filter(({ h }) => h.estado === "Rechazado" && h.motivoRechazo);
 
         const obsHtml = observacionRechazo.length > 0
             ? `<div class="hf-alert hf-alert-danger" style="margin: 0; padding: 0.65rem 0.8rem; font-size: 0.84rem;">
@@ -121,7 +124,7 @@ async function renderizarDashboard() {
             ? `<div style="font-size: 0.85rem; color: var(--text-muted);">
                     <strong>Hito actual (${p.hitoActual + 1}/${p.cantidadHitos}):</strong>
                     ${escapeHtml(hActual.entregable)} ·
-                    <span class="hf-badge ${hActual.estado === ESTADOS_HITO.Rechazado ? "milestone-rejected" : "milestone-pending"}">
+                    <span class="hf-badge ${hActual.estado === "Rechazado" ? "milestone-rejected" : "milestone-pending"}">
                         ${escapeHtml(ETIQUETAS_ESTADO_HITO[hActual.estado])}
                     </span>
                </div>`
@@ -175,25 +178,43 @@ async function renderizarDashboard() {
     }).join("");
 }
 
+function mostrarErrorCarga(err) {
+    document.getElementById("projects-container").innerHTML = `
+        <div class="hf-alert hf-alert-danger" style="grid-column: 1 / -1;">${escapeHtml(err.message)}</div>
+    `;
+}
+
+async function refrescar() {
+    try {
+        await renderizarDashboard();
+    } catch (err) {
+        mostrarErrorCarga(err);
+    }
+}
+
 async function init() {
     const headerRoot = document.getElementById("hf-header-root");
     await renderizarHeader(headerRoot, {
         paginaActiva: "dashboard",
-        onCambioCuenta: () => renderizarDashboard()
+        onCambioCuenta: () => refrescar()
     });
 
-    document.getElementById("filter-estado").addEventListener("change", renderizarDashboard);
-    document.getElementById("filter-busqueda").addEventListener("input", renderizarDashboard);
-    document.getElementById("btn-reset-mock").addEventListener("click", async () => {
-        api.reiniciarMock();
+    document.getElementById("filter-estado").addEventListener("change", refrescar);
+    document.getElementById("filter-busqueda").addEventListener("input", refrescar);
+    const btnReset = document.getElementById("btn-reset-mock");
+    // Solo existe en el modo simulación.
+    btnReset.hidden = !api.simulacion;
+    btnReset.addEventListener("click", async () => {
+        if (!api.simulacion) return;
+        await api.simulacion.reiniciar();
         await renderizarHeader(headerRoot, {
             paginaActiva: "dashboard",
-            onCambioCuenta: () => renderizarDashboard()
+            onCambioCuenta: () => refrescar()
         });
-        await renderizarDashboard();
+        await refrescar();
     });
 
-    await renderizarDashboard();
+    await refrescar();
 }
 
 init();
