@@ -42,29 +42,68 @@ export class RealHitoFundAdapter {
     }
 
     estaConfigurado() {
+        const tieneProveedorLectura = Boolean(
+            this.rpcUrl || (typeof globalThis !== "undefined" && globalThis.ethereum)
+        );
         return Boolean(
             this.contratoDireccion &&
             this.tokenDireccion &&
             this.ethers &&
-            typeof globalThis !== "undefined" &&
-            globalThis.ethereum
+            tieneProveedorLectura
         );
     }
 
-    _asegurarConfiguracion() {
-        if (typeof globalThis === "undefined" || !globalThis.ethereum) {
-            throw new Error("MetaMask no detectado. Instala MetaMask o cambia al modo Mock local.");
-        }
+    _asegurarConfiguracion(requiereSigner = true) {
         if (!this.ethers) {
             throw new Error("ethers.js v6 no está cargado. Pendiente integración del Módulo 02.");
         }
         if (!this.contratoDireccion || !this.tokenDireccion) {
             throw new Error("Faltan direcciones del contrato HitoFund/Token en Sepolia (pendiente despliegue Módulo 02).");
         }
+        if (requiereSigner && (typeof globalThis === "undefined" || !globalThis.ethereum)) {
+            throw new Error("MetaMask no detectado. Instala MetaMask o cambia al modo Mock local.");
+        }
+    }
+
+    _obtenerProviderLectura() {
+        this._asegurarConfiguracion(false);
+        if (typeof globalThis !== "undefined" && globalThis.ethereum) {
+            return new this.ethers.BrowserProvider(globalThis.ethereum);
+        }
+        if (this.rpcUrl) {
+            return new this.ethers.JsonRpcProvider(this.rpcUrl);
+        }
+        throw new Error("No hay proveedor RPC ni MetaMask disponible para lectura.");
+    }
+
+    _normalizarErrorTx(err) {
+        if (err && (err.code === "ACTION_REJECTED" || err.code === 4001)) {
+            return new Error("Transacción rechazada por el usuario en MetaMask.");
+        }
+        if (err && err.reason) {
+            return new Error(`Contrato rechazó la operación: ${err.reason}`);
+        }
+        if (err && err.shortMessage) {
+            return new Error(err.shortMessage);
+        }
+        return err instanceof Error ? err : new Error(String(err));
+    }
+
+    registrarEventosBilletera({ onAccountsChanged, onChainChanged } = {}) {
+        if (typeof globalThis === "undefined" || !globalThis.ethereum || typeof globalThis.ethereum.on !== "function") {
+            return;
+        }
+        globalThis.ethereum.on("accountsChanged", (cuentas) => {
+            this.cuentaActiva = Array.isArray(cuentas) && cuentas[0] ? cuentas[0] : null;
+            if (typeof onAccountsChanged === "function") onAccountsChanged(this.cuentaActiva);
+        });
+        globalThis.ethereum.on("chainChanged", (chainId) => {
+            if (typeof onChainChanged === "function") onChainChanged(chainId);
+        });
     }
 
     async _obtenerSignerYContrato() {
-        this._asegurarConfiguracion();
+        this._asegurarConfiguracion(true);
         const provider = new this.ethers.BrowserProvider(globalThis.ethereum);
         const network = await provider.getNetwork();
         if (Number(network.chainId) !== 11155111) {
@@ -94,17 +133,24 @@ export class RealHitoFundAdapter {
     }
 
     async obtenerSaldo(cuenta = this.cuentaActiva) {
-        this._asegurarConfiguracion();
         if (!cuenta) return "0";
-        const provider = new this.ethers.BrowserProvider(globalThis.ethereum);
+        const provider = this._obtenerProviderLectura();
         const token = new this.ethers.Contract(this.tokenDireccion, TOKEN_ABI_MINIMO, provider);
         const bal = await token.balanceOf(cuenta);
         return bal.toString();
     }
 
+    async obtenerRol(id, cuenta = this.cuentaActiva) {
+        if (!cuenta) return "Visitante";
+        const p = await this.obtenerProyecto(id);
+        const c = cuenta.toLowerCase();
+        if (p.ejecutor.toLowerCase() === c) return "Ejecutor";
+        if (p.verificador.toLowerCase() === c) return "Verificador";
+        return "Financiador / Visitante";
+    }
+
     async obtenerProyecto(id) {
-        this._asegurarConfiguracion();
-        const provider = new this.ethers.BrowserProvider(globalThis.ethereum);
+        const provider = this._obtenerProviderLectura();
         const contrato = new this.ethers.Contract(this.contratoDireccion, HITOFUND_ABI_MINIMO, provider);
         const p = await contrato.obtenerProyecto(BigInt(id));
         const hitosRaw = await contrato.obtenerHitos(BigInt(id));
@@ -146,8 +192,7 @@ export class RealHitoFundAdapter {
     }
 
     async obtenerProyectos() {
-        this._asegurarConfiguracion();
-        const provider = new this.ethers.BrowserProvider(globalThis.ethereum);
+        const provider = this._obtenerProviderLectura();
         const contrato = new this.ethers.Contract(this.contratoDireccion, HITOFUND_ABI_MINIMO, provider);
         const total = Number(await contrato.totalProyectos());
         const lista = [];
@@ -163,78 +208,105 @@ export class RealHitoFundAdapter {
     }
 
     async crearProyecto(datos) {
-        const { contrato } = await this._obtenerSignerYContrato();
-        const tuplaDatos = {
-            titulo: datos.titulo,
-            categoria: Number(datos.categoria),
-            verificador: datos.verificador,
-            meta: BigInt(datos.meta),
-            fechaLimiteAceptacion: BigInt(datos.fechaLimiteAceptacion),
-            fechaLimiteFinanciacion: BigInt(datos.fechaLimiteFinanciacion),
-            plazoRevision: BigInt(datos.plazoRevision),
-            metadatosURI: datos.metadatosURI,
-            metadatosHash: datos.metadatosHash
-        };
-        const entregables = datos.hitos.map((h) => h.entregable);
-        const montos = datos.hitos.map((h) => BigInt(h.monto));
-        const fechas = datos.hitos.map((h) => BigInt(h.fechaLimite));
+        try {
+            const { contrato } = await this._obtenerSignerYContrato();
+            const tuplaDatos = {
+                titulo: datos.titulo,
+                categoria: Number(datos.categoria),
+                verificador: datos.verificador,
+                meta: BigInt(datos.meta),
+                fechaLimiteAceptacion: BigInt(datos.fechaLimiteAceptacion),
+                fechaLimiteFinanciacion: BigInt(datos.fechaLimiteFinanciacion),
+                plazoRevision: BigInt(datos.plazoRevision),
+                metadatosURI: datos.metadatosURI,
+                metadatosHash: datos.metadatosHash
+            };
+            const entregables = datos.hitos.map((h) => h.entregable);
+            const montos = datos.hitos.map((h) => BigInt(h.monto));
+            const fechas = datos.hitos.map((h) => BigInt(h.fechaLimite));
 
-        const tx = await contrato.crearProyecto(tuplaDatos, entregables, montos, fechas);
-        const receipt = await tx.wait();
-        if (!receipt || receipt.status !== 1) {
-            throw new Error("La transacción de creación falló en la blockchain.");
-        }
-
-        let idCreado = null;
-        for (const log of receipt.logs) {
-            try {
-                const parsed = contrato.interface.parseLog(log);
-                if (parsed && parsed.name === "ProyectoCreado") {
-                    idCreado = Number(parsed.args.id);
-                    break;
-                }
-            } catch {
-                // log de otro contrato
+            const tx = await contrato.crearProyecto(tuplaDatos, entregables, montos, fechas);
+            const receipt = await tx.wait();
+            if (!receipt || receipt.status !== 1) {
+                throw new Error("La transacción de creación falló en la blockchain.");
             }
-        }
-        if (idCreado === null) {
-            idCreado = Number(await contrato.totalProyectos());
-        }
 
-        return {
-            id: idCreado,
-            txHash: receipt.hash,
-            etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`,
-            proyecto: await this.obtenerProyecto(idCreado)
-        };
+            let idCreado = null;
+            for (const log of receipt.logs) {
+                try {
+                    const parsed = contrato.interface.parseLog(log);
+                    if (parsed && parsed.name === "ProyectoCreado") {
+                        idCreado = Number(parsed.args.id);
+                        break;
+                    }
+                } catch {
+                    // log de otro contrato
+                }
+            }
+            if (idCreado === null) {
+                idCreado = Number(await contrato.totalProyectos());
+            }
+
+            return {
+                id: idCreado,
+                txHash: receipt.hash,
+                etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`,
+                proyecto: await this.obtenerProyecto(idCreado)
+            };
+        } catch (err) {
+            throw this._normalizarErrorTx(err);
+        }
     }
 
     async presentarEvidencia(id, indiceHito, enlace, hash) {
-        const { contrato } = await this._obtenerSignerYContrato();
-        const tx = await contrato.presentarEvidencia(BigInt(id), BigInt(indiceHito), enlace, hash);
-        const receipt = await tx.wait();
-        if (!receipt || receipt.status !== 1) {
-            throw new Error("La transacción de evidencia falló en la blockchain.");
+        try {
+            const { contrato } = await this._obtenerSignerYContrato();
+            const tx = await contrato.presentarEvidencia(BigInt(id), BigInt(indiceHito), enlace, hash);
+            const receipt = await tx.wait();
+            if (!receipt || receipt.status !== 1) {
+                throw new Error("La transacción de evidencia falló en la blockchain.");
+            }
+
+            let intento = 1;
+            for (const log of receipt.logs) {
+                try {
+                    const parsed = contrato.interface.parseLog(log);
+                    if (parsed && parsed.name === "EvidenciaPresentada") {
+                        intento = Number(parsed.args.intento);
+                        break;
+                    }
+                } catch {
+                    // log de otro contrato
+                }
+            }
+
+            return {
+                id: Number(id),
+                indiceHito: Number(indiceHito),
+                intento,
+                txHash: receipt.hash,
+                etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`
+            };
+        } catch (err) {
+            throw this._normalizarErrorTx(err);
         }
-        return {
-            id: Number(id),
-            indiceHito: Number(indiceHito),
-            txHash: receipt.hash,
-            etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`
-        };
     }
 
     async cancelarProyecto(id) {
-        const { contrato } = await this._obtenerSignerYContrato();
-        const tx = await contrato.cancelar(BigInt(id));
-        const receipt = await tx.wait();
-        if (!receipt || receipt.status !== 1) {
-            throw new Error("La transacción de cancelación falló.");
+        try {
+            const { contrato } = await this._obtenerSignerYContrato();
+            const tx = await contrato.cancelar(BigInt(id));
+            const receipt = await tx.wait();
+            if (!receipt || receipt.status !== 1) {
+                throw new Error("La transacción de cancelación falló en la blockchain.");
+            }
+            return {
+                id: Number(id),
+                txHash: receipt.hash,
+                etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`
+            };
+        } catch (err) {
+            throw this._normalizarErrorTx(err);
         }
-        return {
-            id: Number(id),
-            txHash: receipt.hash,
-            etherscanUrl: `${ETHERSCAN_SEPOLIA_BASE}/tx/${receipt.hash}`
-        };
     }
 }

@@ -22,6 +22,18 @@ function escapeHtml(texto) {
         .replace(/'/g, "&#39;");
 }
 
+function sanitizarUrlSegura(url) {
+    try {
+        const parsed = new URL(String(url || "").trim());
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return parsed.href;
+        }
+    } catch {
+        // URL inválida o esquema no permitido
+    }
+    return "#";
+}
+
 function formatearFecha(unixSeconds) {
     if (!unixSeconds || Number(unixSeconds) <= 0) return "—";
     return new Date(Number(unixSeconds) * 1000).toLocaleString("es-PE", {
@@ -103,7 +115,7 @@ async function cargarDetalle() {
         const esActual = p.estado === ESTADOS_PROYECTO.EnEjecucion && idx === p.hitoActual;
         const ev = puedePresentarEvidencia(p, h, idx, cuenta);
         const enlaceEv = h.evidenciaURI
-            ? `<a href="${escapeHtml(h.evidenciaURI)}" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>`
+            ? `<a href="${escapeHtml(sanitizarUrlSegura(h.evidenciaURI))}" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>`
             : "Sin entrega";
         const hashEv = h.evidenciaHash && h.evidenciaHash !== HASH_CERO
             ? `<div class="hf-mono" style="font-size: 0.76rem; color: var(--text-soft);">${escapeHtml(h.evidenciaHash)}</div>`
@@ -193,7 +205,7 @@ async function cargarDetalle() {
             <div class="hf-form-grid" style="font-size: 0.88rem;">
                 <div><strong>Ejecutor / Organización:</strong> ${escapeHtml(p.ejecutorNombre || "—")} · ${escapeHtml(p.ejecutorOrganizacion || "—")}</div>
                 <div><strong>Límite aceptación verificador:</strong> ${formatearFecha(p.fechaLimiteAceptacion)}</div>
-                <div><strong>Metadatos Drive:</strong> <a href="${escapeHtml(p.metadatosURI)}" target="_blank" rel="noopener noreferrer">Abrir JSON en Drive</a></div>
+                <div><strong>Metadatos Drive:</strong> <a href="${escapeHtml(sanitizarUrlSegura(p.metadatosURI))}" target="_blank" rel="noopener noreferrer">Abrir JSON en Drive</a></div>
                 <div><strong>Hash SHA-256 metadatos:</strong> <span class="hf-mono">${escapeHtml(p.metadatosHash)}</span></div>
             </div>
             <div class="hf-actions-row" style="margin-top: 1rem;">

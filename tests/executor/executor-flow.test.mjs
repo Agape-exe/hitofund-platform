@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { validarProyectoYHitos, puedePresentarEvidencia } from "../../frontend/shared/evidence/validation.js";
 import { parsearMontoToken } from "../../frontend/shared/evidence/money.js";
 import { MockHitoFundAdapter } from "../../frontend/shared/mocks/mock-adapter.js";
+import { RealHitoFundAdapter, HITOFUND_ABI_MINIMO } from "../../frontend/shared/blockchain/real-adapter.js";
 import { CUENTAS_PRUEBA_MOCK, ESTADOS_PROYECTO, ESTADOS_HITO } from "../../frontend/shared/api/constants.js";
 
 const EJECUTOR = CUENTAS_PRUEBA_MOCK[0].direccion;
@@ -163,4 +164,31 @@ test("Permisos de evidencia: pendiente, rechazado, futuro, vencido y cuenta inco
     );
     assert.equal(resEv.hito.estado, ESTADOS_HITO.EnRevision);
     assert.equal(resEv.intento, 2);
+
+    // Mientras exista revisión vigente (EnRevision), se bloquea nueva presentación
+    const p1Actualizado = await adapter.obtenerProyecto(1);
+    assert.equal(puedePresentarEvidencia(p1Actualizado, p1Actualizado.hitos[1], 1, EJECUTOR, ahoraReal).permitido, false);
+});
+
+test("RealHitoFundAdapter expone la interfaz completa y ABI compatible sin simular transacciones", () => {
+    const real = new RealHitoFundAdapter();
+    for (const metodo of [
+        "conectarBilletera",
+        "desconectarBilletera",
+        "obtenerCuentaActiva",
+        "obtenerSaldo",
+        "obtenerRol",
+        "obtenerProyectos",
+        "obtenerProyecto",
+        "obtenerHitos",
+        "crearProyecto",
+        "presentarEvidencia",
+        "cancelarProyecto"
+    ]) {
+        assert.equal(typeof real[metodo], "function", `Falta método ${metodo} en RealHitoFundAdapter`);
+    }
+    assert.equal(real.estaConfigurado(), false);
+    assert.ok(HITOFUND_ABI_MINIMO.some((sig) => sig.includes("crearProyecto(")));
+    assert.ok(HITOFUND_ABI_MINIMO.some((sig) => sig.includes("presentarEvidencia(")));
+    assert.equal(real._normalizarErrorTx({ code: "ACTION_REJECTED" }).message, "Transacción rechazada por el usuario en MetaMask.");
 });

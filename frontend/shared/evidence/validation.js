@@ -154,8 +154,8 @@ export function validarProyectoYHitos(datos, hitos, cuentaConectada, ahoraSegund
         marcar("fechaLimiteFinanciacion", "La fecha límite de financiación debe ser posterior a la fecha límite de aceptación.");
     }
 
-    if (!Number.isFinite(plazoRevision) || plazoRevision <= 0) {
-        marcar("plazoRevisionSegundos", "El plazo de revisión del verificador debe ser mayor a 0 segundos.");
+    if (!Number.isInteger(plazoRevision) || plazoRevision <= 0) {
+        marcar("plazoRevisionSegundos", "El plazo de revisión del verificador debe ser un entero positivo en segundos.");
     }
 
     // 6. Hitos (1 a 10, positivos, fechas ordenadas > fechaLimiteFinanciacion, suma == meta)
