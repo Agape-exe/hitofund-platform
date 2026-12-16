@@ -275,6 +275,18 @@ grupo('Billetera y red', () => {
     await api.aceptarVerificador(P.biblioteca);
   });
 
+  prueba('red incorrecta: saldo de ETH y hora fallan hasta cambiar a Sepolia', async () => {
+    const api = nuevoMock();
+    await como(api, C.verificador1);
+    await /** @type {any} */ (api.simulacion).simularRed(1);
+    await falla(api.obtenerSaldoEth(), 'RED_INCORRECTA');
+    await falla(api.obtenerSaldoEth(C.financiadorA), 'RED_INCORRECTA');
+    await falla(api.obtenerTiempo(), 'RED_INCORRECTA');
+    await api.cambiarRed();
+    igual(await api.obtenerSaldoEth(), 5n * 10n ** 17n);
+    igual(await api.obtenerTiempo(), T0);
+  });
+
   prueba('firma rechazada: falla y no cambia nada', async () => {
     const api = nuevoMock();
     await como(api, C.verificador1);
@@ -822,7 +834,7 @@ grupo('Modo, interfaz y errores', () => {
     const error = await falla(api.obtenerProyecto(1), 'NO_IMPLEMENTADO');
     verdadero(error instanceof HitoFundError, 'es HitoFundError');
     verdadero(error.message.includes('no está implementado') && error.message.includes('api.obtenerProyecto()'), error.message);
-    await falla(() => api.escuchar('cuenta', () => {}), 'NO_IMPLEMENTADO');
+    await falla(api.listarProyectos(), 'NO_IMPLEMENTADO');
     await falla(api.depositar(1, 1n), 'NO_IMPLEMENTADO');
   });
 

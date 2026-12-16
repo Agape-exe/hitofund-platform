@@ -100,16 +100,22 @@ export function montarPanelSimulacion(api) {
     alert(error?.mensaje ?? String(error));
   });
 
+  /** La hora no se puede leer con otra red: se indica en vez de fallar. */
+  const textoHora = () => api.obtenerTiempo().then(formatearFecha).catch((error) => {
+    if (error?.codigo === 'RED_INCORRECTA') return 'No disponible en otra red';
+    throw error;
+  });
+
   async function refrescar() {
     const [cuentas, conectada, red, hora] = await Promise.all([
-      sim.listarCuentas(), api.obtenerCuenta(), api.obtenerRed(), api.obtenerTiempo(),
+      sim.listarCuentas(), api.obtenerCuenta(), api.obtenerRed(), textoHora(),
     ]);
     selectCuenta.innerHTML = cuentas
       .map((c) => `<option value="${c.direccion}">${c.nombre} · ${acortarDireccion(c.direccion)}</option>`)
       .join('');
     selectCuenta.value = (cuentas.find((c) => c.activa) ?? cuentas[0]).direccion;
     $('[data-conectar]').textContent = conectada ? 'Desconectar' : 'Conectar';
-    $('[data-hora]').textContent = formatearFecha(hora);
+    $('[data-hora]').textContent = hora;
     $('[data-red]').innerHTML = red.esCorrecta ? `${red.nombre} ✓` : `<span class="hf-sim__mal">${red.nombre}</span>`;
     $('[data-cambiar-red]').textContent = red.esCorrecta ? 'Simular otra red' : 'Volver a Sepolia';
   }
@@ -143,7 +149,7 @@ export function montarPanelSimulacion(api) {
   api.escuchar('red', () => { refrescar(); });
   api.escuchar('datos', () => { refrescar(); });
   setInterval(() => {
-    api.obtenerTiempo().then((h) => { $('[data-hora]').textContent = formatearFecha(h); });
+    textoHora().then((h) => { $('[data-hora]').textContent = h; });
   }, 30_000);
   refrescar();
 }
