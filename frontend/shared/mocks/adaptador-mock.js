@@ -149,6 +149,10 @@ export function crearAdaptadorMock(opciones = {}) {
     return direccion === undefined || direccion === null ? exigirCuenta() : normalizarDireccion(direccion);
   }
 
+  function exigirSepolia() {
+    if (sim().chainId !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
+  }
+
   // ---------------- Transacciones ----------------
 
   /**
@@ -163,7 +167,7 @@ export function crearAdaptadorMock(opciones = {}) {
   function enviar(metodo, args, opcionesTx, extra) {
     const tarea = cola.then(async () => {
       const remitente = exigirCuenta();
-      if (sim().chainId !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
+      exigirSepolia();
 
       const respaldo = structuredClone(motor.e);
       const r = motor.transaccion(remitente, /** @type {any} */ (metodo), ...args);
@@ -258,6 +262,7 @@ export function crearAdaptadorMock(opciones = {}) {
     },
 
     async obtenerTiempo() {
+      exigirSepolia();
       return motor.ahora();
     },
 
@@ -273,7 +278,9 @@ export function crearAdaptadorMock(opciones = {}) {
     // ---------------- Token htPEN ----------------
 
     async obtenerSaldoEth(direccion) {
-      return motor.e.eth[resolverDireccion(direccion)] ?? 0n;
+      const cuenta = resolverDireccion(direccion);
+      exigirSepolia();
+      return motor.e.eth[cuenta] ?? 0n;
     },
 
     async obtenerSaldoToken(direccion) {

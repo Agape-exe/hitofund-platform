@@ -180,11 +180,12 @@
  * @property {() => Promise<InfoRed>} obtenerRed
  * @property {() => Promise<void>} cambiarRed  Pide a la billetera cambiar a Sepolia.
  * @property {() => Promise<number>} obtenerTiempo  Hora de la cadena (segundos). Úsala para comparar plazos.
+ *   Lanza RED_INCORRECTA fuera de Sepolia.
  * @property {(tipo: 'cuenta'|'red'|'datos', fn: (valor?: any) => void) => () => void} escuchar
  *   Suscribe a cambios de cuenta, de red o de datos (nueva transacción). Devuelve la función para dejar de escuchar.
  *
  * — Token htPEN —
- * @property {(direccion?: string) => Promise<bigint>} obtenerSaldoEth   wei.
+ * @property {(direccion?: string) => Promise<bigint>} obtenerSaldoEth   wei. Lanza RED_INCORRECTA fuera de Sepolia.
  * @property {(direccion?: string) => Promise<bigint>} obtenerSaldoToken
  * @property {(direccion?: string) => Promise<bigint>} obtenerAllowance  Cuánto puede mover HitoFund de esa cuenta.
  * @property {(monto: bigint, opciones?: OpcionesTx) => Promise<ResultadoTx>} autorizarTokens  approve(HitoFund, monto). Fija el valor, no lo suma.

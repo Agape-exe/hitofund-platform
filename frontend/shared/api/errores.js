@@ -24,9 +24,11 @@ import { ERRORES_CONTRATO } from './contrato.js';
 export const ERRORES_PROPIOS = Object.freeze({
   BILLETERA_NO_CONECTADA: { origen: 'billetera', mensaje: 'Conecta tu billetera para continuar.' },
   FIRMA_RECHAZADA: { origen: 'billetera', mensaje: 'Rechazaste la operación en la billetera.' },
+  SIN_BILLETERA: { origen: 'billetera', mensaje: 'No se encontró MetaMask. Instala la extensión y recarga la página.' },
+  SEPOLIA_NO_ANADIDA: { origen: 'red', mensaje: 'Sepolia no está añadida en MetaMask. Activa las redes de prueba en MetaMask y vuelve a intentarlo.' },
   RED_INCORRECTA: { origen: 'red', mensaje: 'Tu billetera está en otra red. Cambia a Sepolia.' },
   FORMATO_INVALIDO: { origen: 'validacion', mensaje: 'Los datos enviados no tienen el formato correcto.' },
-  NO_IMPLEMENTADO: { origen: 'adaptador', mensaje: 'El modo blockchain todavía no está implementado. Usa el modo mock (frontend/config/modo.js).' },
+  NO_IMPLEMENTADO: { origen: 'adaptador', mensaje: 'Esto en modo blockchain todavía no está implementado. Usa el modo mock (frontend/config/modo.js).' },
   MODO_SIMULACION: { origen: 'adaptador', mensaje: 'Esta función solo existe en el modo simulación.' },
   DESCONOCIDO: { origen: 'adaptador', mensaje: 'Ocurrió un error inesperado.' },
 });
