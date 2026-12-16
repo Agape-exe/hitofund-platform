@@ -1,0 +1,8 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: App de tutorías entre pares
+Hito 2: Piloto con usuarios (primer intento)
+
+- Piloto con 20 estudiantes durante una semana.
+- Falta el video de demostración.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.

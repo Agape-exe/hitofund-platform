@@ -1,0 +1,11 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "Documental de música andina",
+  "descripcion": "Documental independiente sobre músicos tradicionales del norte del Perú.",
+  "hitos": [
+    { "entregable": "Guion y plan de rodaje", "criterio": "Guion completo y plan de rodaje con locaciones confirmadas." },
+    { "entregable": "Rodaje", "criterio": "Material en bruto de las 6 entrevistas." },
+    { "entregable": "Montaje final", "criterio": "Corte final de al menos 40 minutos con subtítulos." }
+  ]
+}

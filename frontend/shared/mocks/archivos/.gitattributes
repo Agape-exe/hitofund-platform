@@ -1,0 +1,3 @@
+# Archivos de ejemplo cuyo SHA-256 está fijado en datos-ejemplo.js:
+# Git no debe cambiar sus finales de línea, o el hash dejaría de coincidir.
+* -text

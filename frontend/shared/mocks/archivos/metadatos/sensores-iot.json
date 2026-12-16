@@ -1,0 +1,11 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "Sensores IoT agroindustriales",
+  "descripcion": "Red de sensores de humedad y temperatura para parcelas de espárrago en Virú, con tablero de alertas para los agricultores.",
+  "hitos": [
+    { "entregable": "Prototipo de nodo sensor", "criterio": "Nodo funcionando 72 horas seguidas con registro cada 10 minutos." },
+    { "entregable": "Despliegue piloto en 3 parcelas", "criterio": "15 nodos instalados y enviando datos al tablero." },
+    { "entregable": "Informe de resultados", "criterio": "Informe con el ahorro de agua medido frente a la campaña anterior." }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "App de tutorías entre pares",
+  "descripcion": "Aplicación para que estudiantes de ciclos superiores den tutorías a los de primeros ciclos.",
+  "hitos": [
+    { "entregable": "Prototipo navegable", "criterio": "Prototipo validado con al menos 5 estudiantes." },
+    { "entregable": "Piloto con usuarios", "criterio": "Piloto de una semana con video de demostración y encuesta." }
+  ]
+}
