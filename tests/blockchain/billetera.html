@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pruebas · billetera y red (Módulo 02)</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 900px; padding: 0 16px; color: #1f1f1f; }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    h2 { font-size: 15px; margin: 20px 0 6px; padding-bottom: 2px; border-bottom: 1px solid #ddd; }
+    #resumen { padding: 10px 14px; border-radius: 8px; font-weight: 700; background: #eee; }
+    #resumen.ok { background: #e3f4e6; color: #17602a; }
+    #resumen.mal { background: #fde7e6; color: #8c1d18; }
+    .prueba { padding: 2px 0; }
+    .prueba.ok .marca { color: #17602a; }
+    .prueba.mal .marca, .prueba.mal { color: #8c1d18; }
+    pre { background: #fff4f3; padding: 8px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+    .nota { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Pruebas de billetera y red del adaptador blockchain</h1>
+  <p class="nota">
+    Ábrela con Live Server (no funciona abriendo el archivo directamente).
+    Usan un proveedor simulado, sin MetaMask. Necesitan internet para cargar ethers desde el CDN.
+  </p>
+  <div id="resumen">Ejecutando…</div>
+  <div id="resultados"></div>
+  <script type="module" src="./pruebas-billetera.js"></script>
+</body>
+</html>
