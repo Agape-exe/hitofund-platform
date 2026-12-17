@@ -1,9 +1,10 @@
 /**
  * Barra de navegación y billetera compartida para el Módulo 04 (Ejecutor).
- * Usa solo la interfaz común (frontend/shared/api/index.js).
  */
 
 import { api } from "../api/index.js";
+import { detectarMetaMask } from "../wallet/billetera.js";
+import { SEPOLIA_CHAIN_PARAMS } from "../../config/contratos.js";
 import { formatearMontoToken } from "../evidence/money.js";
 
 export function acortarDireccion(dir) {
@@ -30,8 +31,34 @@ async function textoSaldo(cuenta) {
     try {
         return formatearMontoToken(await api.obtenerSaldoToken());
     } catch {
-        // En modo blockchain el token aún no está implementado.
+        // Si el contrato del token aún no está desplegado en Sepolia o la red es incorrecta.
         return "—";
+    }
+}
+
+async function estadoRedBlockchain() {
+    try {
+        return await api.obtenerRed();
+    } catch (error) {
+        return { chainId: 0, nombre: error?.codigo === "SIN_BILLETERA" ? "Sin MetaMask" : "Red desconocida", esCorrecta: false, error };
+    }
+}
+
+async function cambiarASepoliaConFallback() {
+    try {
+        await api.cambiarRed();
+    } catch (error) {
+        if (error?.codigo === "SEPOLIA_NO_ANADIDA") {
+            const proveedor = detectarMetaMask();
+            if (!proveedor) throw error;
+            await proveedor.request({
+                method: "wallet_addEthereumChain",
+                params: [SEPOLIA_CHAIN_PARAMS]
+            });
+            await api.cambiarRed();
+            return;
+        }
+        throw error;
     }
 }
 
@@ -57,8 +84,32 @@ async function opcionesCuenta(cuenta) {
 export async function renderizarHeader(contenedor, opciones = {}) {
     const { paginaActiva = "dashboard", onCambioCuenta } = opciones;
     const modoReal = api.modo === "blockchain";
-    const cuenta = await api.obtenerCuenta();
-    const [saldo, opcionesCuentas] = await Promise.all([textoSaldo(cuenta), opcionesCuenta(cuenta)]);
+    const cuenta = await api.obtenerCuenta().catch(() => null);
+    const [saldo, opcionesCuentas, red] = await Promise.all([
+        textoSaldo(cuenta),
+        opcionesCuenta(cuenta),
+        modoReal ? estadoRedBlockchain() : Promise.resolve({ chainId: 11155111, nombre: "Mock Local", esCorrecta: true })
+    ]);
+
+    const pillClase = modoReal
+        ? (red.esCorrecta ? "hf-mode-real" : "hf-mode-mock")
+        : "hf-mode-mock";
+    const pillTexto = modoReal
+        ? (red.esCorrecta ? "Sepolia" : `Red: ${red.nombre}`)
+        : "Mock Local";
+
+    const botonSepolia = modoReal && !red.esCorrecta && red.error?.codigo !== "SIN_BILLETERA"
+        ? `<button type="button" id="hf-switch-sepolia" class="hf-btn hf-btn-secondary hf-btn-sm">Cambiar a Sepolia</button>`
+        : "";
+
+    const avisoRed = modoReal && !red.esCorrecta
+        ? `<div class="hf-alert hf-alert-warning" style="margin: 0; border-radius: 0; text-align: center; padding: 0.55rem 1rem;">
+                <strong>${red.error?.codigo === "SIN_BILLETERA" ? "MetaMask no detectado:" : "Red incorrecta:"}</strong>
+                ${red.error?.codigo === "SIN_BILLETERA"
+                    ? "Instala la extensión MetaMask para operar en modo blockchain."
+                    : `Estás conectado a <strong>${escapeHtml(red.nombre)}</strong>. Cambia a Ethereum Sepolia para firmar transacciones.`}
+           </div>`
+        : "";
 
     contenedor.innerHTML = `
         <header class="hf-header">
@@ -72,19 +123,19 @@ export async function renderizarHeader(contenedor, opciones = {}) {
                     <a href="./create-project.html" class="${paginaActiva === "create" ? "active" : ""}">Crear Proyecto</a>
                 </nav>
                 <div class="hf-wallet-bar">
-                    <span class="hf-mode-pill ${modoReal ? "hf-mode-real" : "hf-mode-mock"}">
-                        ${modoReal ? "Sepolia" : "Mock Local"}
-                    </span>
+                    <span class="hf-mode-pill ${pillClase}">${escapeHtml(pillTexto)}</span>
+                    ${botonSepolia}
                     <select id="hf-account-select" class="hf-wallet-select" aria-label="Cuenta activa de billetera">
                         <option value="" ${!cuenta ? "selected" : ""}>Desconectada (Sin billetera)</option>
                         ${opcionesCuentas}
                     </select>
-                    <span class="hf-balance-chip" id="hf-wallet-balance" title="Saldo disponible de prueba">
+                    <span class="hf-balance-chip" id="hf-wallet-balance" title="Saldo disponible">
                         ${saldo}
                     </span>
                 </div>
             </div>
         </header>
+        ${avisoRed}
     `;
 
     const avisar = () => {
@@ -94,6 +145,18 @@ export async function renderizarHeader(contenedor, opciones = {}) {
         await renderizarHeader(contenedor, opciones);
         avisar();
     };
+
+    const btnSepolia = contenedor.querySelector("#hf-switch-sepolia");
+    if (btnSepolia) {
+        btnSepolia.addEventListener("click", async () => {
+            try {
+                await cambiarASepoliaConFallback();
+                await redibujar();
+            } catch (error) {
+                window.alert(error?.mensaje || error?.message || "No se pudo cambiar a Ethereum Sepolia.");
+            }
+        });
+    }
 
     const select = contenedor.querySelector("#hf-account-select");
     select.addEventListener("change", async (e) => {
@@ -108,10 +171,8 @@ export async function renderizarHeader(contenedor, opciones = {}) {
                 await api.conectar();
             }
         } catch (error) {
-            window.alert(error.message);
+            window.alert(error?.mensaje || error?.message || "Error al conectar billetera.");
         }
-        // Los cambios de cuenta llegan también por api.escuchar('cuenta'); se redibuja igual
-        // por si la cuenta no cambió (por ejemplo, si se rechazó la conexión).
         await redibujar();
     });
 
@@ -121,7 +182,7 @@ export async function renderizarHeader(contenedor, opciones = {}) {
         api.escuchar("red", redibujar),
         api.escuchar("datos", async () => {
             const balEl = contenedor.querySelector("#hf-wallet-balance");
-            if (balEl) balEl.textContent = await textoSaldo(await api.obtenerCuenta());
+            if (balEl) balEl.textContent = await textoSaldo(await api.obtenerCuenta().catch(() => null));
             avisar();
         })
     ];

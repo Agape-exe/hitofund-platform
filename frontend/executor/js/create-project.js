@@ -16,7 +16,7 @@ import {
     validarProyectoYHitos
 } from "../../shared/evidence/validation.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
-import { ahoraCadena, guardarCopiaMetadatos } from "./interfaz-ejecutor.js";
+import { ahoraCadena, guardarCopiaMetadatos, enlaceTransaccion } from "./interfaz-ejecutor.js";
 
 function toLocalDatetimeInput(unixSeconds) {
     const d = new Date(unixSeconds * 1000);
@@ -344,10 +344,22 @@ async function manejarPublicacion(e) {
             fechaLimite: aTimestampSegundos(h.fechaLimite)
         }));
 
-        const resultado = await api.crearProyecto(datosProyecto, hitos);
+        const receiptEl = document.getElementById("publish-receipt");
+        const resultado = await api.crearProyecto(datosProyecto, hitos, {
+            alEnviar: (hash) => {
+                const urlTx = enlaceTransaccion(hash);
+                receiptEl.className = "hf-alert hf-alert-info";
+                receiptEl.hidden = false;
+                receiptEl.innerHTML = `
+                    <strong>Transacción enviada — pendiente de confirmación en blockchain...</strong><br>
+                    Hash de transacción: <span class="hf-mono">${escapeHtml(hash)}</span>
+                    ${urlTx ? `<div class="hf-actions-row" style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver transacción pendiente en Etherscan</a></div>` : ""}
+                `;
+            }
+        });
         // Copia local del JSON exacto, por su hash, para mostrar descripción y criterios en el detalle.
         guardarCopiaMetadatos(metadataCongelada.hash, metadataCongelada.jsonExacto);
-        const receiptEl = document.getElementById("publish-receipt");
+        receiptEl.className = "hf-alert hf-alert-success";
         receiptEl.hidden = false;
         receiptEl.innerHTML = `
             <strong>¡Proyecto publicado exitosamente!</strong> (Estado inicial: <em>Esperando verificador</em>)<br>
@@ -360,6 +372,7 @@ async function manejarPublicacion(e) {
         `;
         receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (err) {
+        document.getElementById("publish-receipt").hidden = true;
         mostrarErroresUI([err.message || "Error al publicar el proyecto."], {});
     } finally {
         btnPublish.disabled = false;
