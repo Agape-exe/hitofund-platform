@@ -1,0 +1,449 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { crearAdaptadorBlockchain } from "../../frontend/shared/blockchain/adaptador-blockchain.js";
+import { verificarAdaptador } from "../../frontend/shared/api/interfaz.js";
+
+function crearStorageMemoria() {
+    const mapa = new Map();
+    return {
+        getItem: (k) => mapa.get(k) ?? null,
+        setItem: (k, v) => mapa.set(k, String(v)),
+        removeItem: (k) => mapa.delete(k)
+    };
+}
+
+const EJECUTOR = "0x1111111111111111111111111111111111111111";
+const VERIFICADOR = "0x3333333333333333333333333333333333333333";
+const CONTRATO_DEMO = "0xaaaa000000000000000000000000000000000001";
+const TOKEN_DEMO = "0xbbbb000000000000000000000000000000000002";
+const HASH_DEMO = "0x" + "ab".repeat(32);
+const TX_HASH = "0x" + "cd".repeat(32);
+
+function crearProveedorMock({ chainId = "0xaa36a7", cuentas = [EJECUTOR] } = {}) {
+    const oyentes = {};
+    return {
+        chainId,
+        cuentas,
+        on(ev, fn) { (oyentes[ev] ??= []).push(fn); },
+        emitir(ev, val) { (oyentes[ev] ?? []).forEach((fn) => fn(val)); },
+        async request({ method }) {
+            if (method === "eth_requestAccounts" || method === "eth_accounts") return this.cuentas;
+            if (method === "eth_chainId") return this.chainId;
+            if (method === "wallet_switchEthereumChain") { this.chainId = "0xaa36a7"; return null; }
+            throw Object.assign(new Error("Método no soportado"), { code: -32601 });
+        }
+    };
+}
+
+function crearEthersMock({ modoFallo = null } = {}) {
+    class FakeInterface {
+        parseLog(log) { return log._parsed ?? null; }
+    }
+    class FakeProvider {
+        async getSigner() { return { getAddress: async () => EJECUTOR }; }
+        async getBlock() { return { timestamp: 1800000100 }; }
+    }
+    class FakeContract {
+        async balanceOf() { return 5000_000000n; }
+        async totalProyectos() { return 1n; }
+        async obtenerProyecto(id) {
+            return {
+                id,
+                ejecutor: EJECUTOR,
+                verificador: VERIFICADOR,
+                titulo: "Robot Sepolia Test",
+                categoria: 1n,
+                meta: 2400_000000n,
+                recaudado: 2400_000000n,
+                pagado: 0n,
+                fechaLimiteAceptacion: 1800010000n,
+                fechaLimiteFinanciacion: 1800020000n,
+                plazoRevision: 432000n,
+                metadatosURI: "https://drive.google.com/file/d/meta/view",
+                metadatosHash: HASH_DEMO,
+                estado: 2n, // EnEjecucion
+                hitoActual: 0n,
+                cantidadHitos: 1n,
+                saldoReembolsable: 0n,
+                totalReembolsado: 0n,
+                creadoEn: 1800000000n
+            };
+        }
+        async obtenerHitos() {
+            return [{
+                entregable: "Planos CAD",
+                monto: 2400_000000n,
+                fechaLimite: 1800030000n,
+                estado: 0n,
+                evidenciaURI: "",
+                evidenciaHash: "0x" + "00".repeat(32),
+                fechaEnvio: 0n,
+                motivoRechazo: "",
+                intentos: 0n
+            }];
+        }
+        async crearProyecto() {
+            if (modoFallo === "rechazo") throw Object.assign(new Error("user rejected"), { code: "ACTION_REJECTED" });
+            if (modoFallo === "revert") throw Object.assign(new Error("revert"), { reason: "Solo el ejecutor" });
+            return {
+                hash: TX_HASH,
+                wait: async () => ({
+                    status: 1,
+                    blockNumber: 12345,
+                    hash: TX_HASH,
+                    logs: [{
+                        _parsed: {
+                            name: "ProyectoCreado",
+                            args: { id: 1n, ejecutor: EJECUTOR, verificador: VERIFICADOR, meta: 2400_000000n, categoria: 1n }
+                        }
+                    }]
+                })
+            };
+        }
+        async presentarEvidencia() {
+            if (modoFallo === "rechazo") throw Object.assign(new Error("user rejected"), { code: 4001 });
+            return {
+                hash: TX_HASH,
+                wait: async () => ({
+                    status: 1,
+                    blockNumber: 12346,
+                    hash: TX_HASH,
+                    logs: [{
+                        _parsed: {
+                            name: "EvidenciaPresentada",
+                            args: { id: 1n, indiceHito: 0n, enlace: "https://drive.google.com/file/d/ev/view", hash: HASH_DEMO, intento: 1n }
+                        }
+                    }]
+                })
+            };
+        }
+    }
+    return async () => ({
+        BrowserProvider: FakeProvider,
+        JsonRpcProvider: FakeProvider,
+        Contract: FakeContract,
+        Interface: FakeInterface
+    });
+}
+
+test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO sin simular éxito", async () => {
+    const prov = crearProveedorMock();
+    const api = verificarAdaptador(crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock(),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: "", token: "", bloqueDespliegue: 0, rpcLectura: "" }
+    }));
+
+    await assert.rejects(() => api.obtenerProyecto(1), (e) => e.codigo === "NO_IMPLEMENTADO");
+});
+
+test("Adaptador blockchain ejecuta crearProyecto, presentarEvidencia y lecturas con ethers simulado", async () => {
+    const prov = crearProveedorMock();
+    const api = verificarAdaptador(crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock(),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    }));
+
+    let hashPendiente = null;
+    let datosNotificados = 0;
+    api.escuchar("datos", () => { datosNotificados += 1; });
+
+    const saldo = await api.obtenerSaldoToken();
+    assert.equal(saldo, 5000_000000n);
+
+    const p = await api.obtenerProyecto(1);
+    assert.equal(p.estado, "EnEjecucion");
+    assert.equal(p.categoria, "Universitario");
+    assert.equal(p.meta, 2400_000000n);
+
+    const resCrear = await api.crearProyecto({
+        titulo: "Robot Sepolia",
+        categoria: "Universitario",
+        verificador: VERIFICADOR,
+        meta: 2400_000000n,
+        fechaLimiteAceptacion: 1800010000,
+        fechaLimiteFinanciacion: 1800020000,
+        plazoRevision: 432000,
+        metadatosURI: "https://drive.google.com/file/d/m/view",
+        metadatosHash: HASH_DEMO
+    }, [{ entregable: "CAD", monto: 2400_000000n, fechaLimite: 1800030000 }], {
+        alEnviar: (h) => { hashPendiente = h; }
+    });
+
+    assert.equal(hashPendiente, TX_HASH);
+    assert.equal(resCrear.id, 1);
+    assert.equal(resCrear.simulado, false);
+    assert.equal(resCrear.eventos[0].nombre, "ProyectoCreado");
+    assert.equal(datosNotificados, 1);
+
+    const resEv = await api.presentarEvidencia(1, 0, "https://drive.google.com/file/d/ev/view", HASH_DEMO);
+    assert.equal(resEv.eventos[0].nombre, "EvidenciaPresentada");
+    assert.equal(datosNotificados, 2);
+});
+
+test("Adaptador blockchain traduce firma rechazada, revert de contrato y red incorrecta", async () => {
+    const prov = crearProveedorMock();
+    const apiRechazo = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({ modoFallo: "rechazo" }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+    await assert.rejects(
+        () => apiRechazo.presentarEvidencia(1, 0, "https://drive.google.com/file/d/ev/view", HASH_DEMO),
+        (e) => e.codigo === "FIRMA_RECHAZADA"
+    );
+
+    const apiRevert = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({ modoFallo: "revert" }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+    await assert.rejects(
+        () => apiRevert.crearProyecto({
+            titulo: "Test", categoria: "Social", verificador: VERIFICADOR, meta: 1000n,
+            fechaLimiteAceptacion: 1800010000, fechaLimiteFinanciacion: 1800020000, plazoRevision: 86400,
+            metadatosURI: "https://drive.google.com/file/d/m/view", metadatosHash: HASH_DEMO
+        }, [{ entregable: "H1", monto: 1000n, fechaLimite: 1800030000 }]),
+        (e) => e.codigo === "SOLO_EJECUTOR" && e.origen === "contrato"
+    );
+
+    prov.chainId = "0x1";
+    await assert.rejects(
+        () => apiRevert.presentarEvidencia(1, 0, "https://drive.google.com/file/d/ev/view", HASH_DEMO),
+        (e) => e.codigo === "RED_INCORRECTA"
+    );
+});
+
+test("Adaptador blockchain detecta cambios de cuenta y de red", async () => {
+    const prov = crearProveedorMock();
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock(),
+        almacenamiento: crearStorageMemoria()
+    });
+
+    const cuentas = [];
+    const redes = [];
+    api.escuchar("cuenta", (c) => cuentas.push(c));
+    api.escuchar("red", (r) => redes.push(r));
+
+    prov.emitir("accountsChanged", [VERIFICADOR]);
+    prov.emitir("chainChanged", "0x1");
+
+    assert.deepEqual(cuentas, [VERIFICADOR]);
+    assert.deepEqual(redes, [1]);
+});
+
+test("AUD-01: obtenerHistorial combina eventos HitoFund y Token por intervalos, sin duplicados y ordenados", async () => {
+    const prov = crearProveedorMock();
+    const rangosConsultados = [];
+
+    class HistInterface {
+        parseLog(log) { return log._parsed ?? null; }
+    }
+    class HistProvider {
+        async getBlockNumber() { return 12; }
+        async getBlock(num) { return { timestamp: 1800000000 + Number(num) * 10 }; }
+    }
+    class HistContract {
+        constructor(dir) { this.dir = dir; }
+        async queryFilter(filtro, desde, hasta) {
+            rangosConsultados.push({ dir: this.dir, filtro, desde, hasta });
+            if (this.dir === CONTRATO_DEMO && desde <= 5 && hasta >= 5) {
+                const ev1 = {
+                    fragment: { name: "ProyectoCreado" },
+                    args: { id: 1n, ejecutor: EJECUTOR, verificador: VERIFICADOR, meta: 2400_000000n, categoria: 1n },
+                    blockNumber: 5, transactionIndex: 1, index: 0, transactionHash: TX_HASH
+                };
+                return [ev1, ev1]; // duplicado intencional para verificar deduplicación
+            }
+            if (this.dir === TOKEN_DEMO && filtro === "Approval" && desde <= 6 && hasta >= 6) {
+                return [{
+                    fragment: { name: "Approval" },
+                    args: { owner: EJECUTOR, spender: CONTRATO_DEMO, value: 1000_000000n },
+                    blockNumber: 6, transactionIndex: 0, index: 0, transactionHash: "0x" + "11".repeat(32)
+                }];
+            }
+            if (this.dir === TOKEN_DEMO && filtro === "FaucetUsado" && desde <= 5 && hasta >= 5) {
+                return [{
+                    fragment: { name: "FaucetUsado" },
+                    args: { cuenta: EJECUTOR, monto: 5000_000000n },
+                    blockNumber: 5, transactionIndex: 0, index: 0, transactionHash: "0x" + "22".repeat(32)
+                }];
+            }
+            return [];
+        }
+    }
+
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: HistProvider, JsonRpcProvider: HistProvider, Contract: HistContract, Interface: HistInterface }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 1, maxRangoBloques: 5, rpcLectura: "https://rpc.example" }
+    });
+
+    const historial = await api.obtenerHistorial();
+    // Bloques 1..5, 6..10, 11..12 => 3 intervalos * 3 consultas = 9 consultas
+    assert.equal(rangosConsultados.length, 9);
+    // 3 eventos únicos (duplicado eliminado), ordenados: blk 5 tx0 (FaucetUsado), blk 5 tx1 (ProyectoCreado), blk 6 (Approval)
+    assert.equal(historial.length, 3);
+    assert.deepEqual(historial.map((e) => e.nombre), ["FaucetUsado", "ProyectoCreado", "Approval"]);
+});
+
+test("AUD-01: obtenerHistorial falla explícitamente ante error RPC sin devolver datos parciales", async () => {
+    const prov = crearProveedorMock();
+    class ErrProvider {
+        async getBlockNumber() { return 10; }
+    }
+    class ErrContract {
+        async queryFilter() { throw new Error("RPC block range exceeded"); }
+    }
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: ErrProvider, JsonRpcProvider: ErrProvider, Contract: ErrContract, Interface: class {} }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, maxRangoBloques: 5, rpcLectura: "https://rpc.example" }
+    });
+    await assert.rejects(() => api.obtenerHistorial(), /RPC block range exceeded/);
+});
+
+test("AUD-02 y AUD-03: validación de hitos, traducción de errores en obtenerRol y verificación de Signer", async () => {
+    const prov = crearProveedorMock();
+    let cuentaSigner = EJECUTOR;
+    let cuentaSolicitada = null;
+
+    class SecProvider {
+        async getSigner(addr) {
+            cuentaSolicitada = addr;
+            return { getAddress: async () => cuentaSigner };
+        }
+    }
+    class SecContract {
+        async obtenerProyecto(id) {
+            return {
+                id, ejecutor: EJECUTOR, verificador: VERIFICADOR, titulo: "T", categoria: 0n,
+                meta: 100n, recaudado: 0n, pagado: 0n, fechaLimiteAceptacion: 1800010000n,
+                fechaLimiteFinanciacion: 1800020000n, plazoRevision: 86400n, metadatosURI: "https://x",
+                metadatosHash: HASH_DEMO, estado: 0n, hitoActual: 0n, cantidadHitos: 1n,
+                saldoReembolsable: 0n, totalReembolsado: 0n, creadoEn: 1800000000n
+            };
+        }
+        async aportes() { throw Object.assign(new Error("revert"), { reason: "Proyecto inexistente" }); }
+    }
+
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: SecProvider, JsonRpcProvider: SecProvider, Contract: SecContract, Interface: class {} }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+
+    // hitos no-array -> FORMATO_INVALIDO
+    await assert.rejects(
+        () => api.crearProyecto({
+            titulo: "T", categoria: "Social", verificador: VERIFICADOR, meta: 100n,
+            fechaLimiteAceptacion: 1800010000, fechaLimiteFinanciacion: 1800020000, plazoRevision: 86400,
+            metadatosURI: "https://x", metadatosHash: HASH_DEMO
+        }, null),
+        (e) => e.codigo === "FORMATO_INVALIDO"
+    );
+
+    // obtenerRol traduce error en aportes() -> PROYECTO_INEXISTENTE
+    await assert.rejects(() => api.obtenerRol(1, VERIFICADOR.replace("3", "9")), (e) => e.codigo === "PROYECTO_INEXISTENTE");
+
+    // Signer no coincide con la cuenta conectada -> BILLETERA_NO_CONECTADA
+    cuentaSigner = VERIFICADOR;
+    await assert.rejects(() => api.cancelar(1), (e) => e.codigo === "BILLETERA_NO_CONECTADA");
+    assert.equal(cuentaSolicitada, EJECUTOR);
+});
+
+test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y operaciones depositar/aprobarHito/rechazarHito", async () => {
+    const prov = crearProveedorMock();
+    let enVuelo = 0;
+    let maxEnVuelo = 0;
+
+    class RoleInterface {
+        parseLog(log) { return log._parsed ?? null; }
+    }
+    class RoleProvider {
+        async getSigner() { return { getAddress: async () => EJECUTOR }; }
+        async getBlock() { return { timestamp: 1800000200 }; }
+    }
+    class RoleContract {
+        async totalProyectos() { return 5n; }
+        async obtenerProyecto(id) {
+            enVuelo += 1;
+            maxEnVuelo = Math.max(maxEnVuelo, enVuelo);
+            await new Promise((r) => setTimeout(r, 5));
+            enVuelo -= 1;
+            return {
+                id, ejecutor: EJECUTOR, verificador: VERIFICADOR, titulo: `P${id}`, categoria: 0n,
+                meta: 1000_000000n, recaudado: 0n, pagado: 0n, fechaLimiteAceptacion: 1800010000n,
+                fechaLimiteFinanciacion: 1800020000n, plazoRevision: 86400n, metadatosURI: "https://x",
+                metadatosHash: HASH_DEMO, estado: 1n, hitoActual: 0n, cantidadHitos: 1n,
+                saldoReembolsable: 0n, totalReembolsado: 0n, creadoEn: 1800000000n
+            };
+        }
+        async approve() { return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 1, hash: TX_HASH, logs: [] }) }; }
+        async depositar() {
+            return {
+                hash: TX_HASH,
+                wait: async () => ({
+                    status: 1, blockNumber: 2, hash: TX_HASH,
+                    logs: [{ _parsed: { name: "AporteRealizado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n, recaudado: 500_000000n } } }]
+                })
+            };
+        }
+        async aprobarHito() {
+            return {
+                hash: TX_HASH,
+                wait: async () => ({
+                    status: 1, blockNumber: 3, hash: TX_HASH,
+                    logs: [{ _parsed: { name: "HitoAprobado", args: { id: 1n, indiceHito: 0n, monto: 500_000000n, ejecutor: EJECUTOR } } }]
+                })
+            };
+        }
+        async aceptarVerificador() { return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 4, hash: TX_HASH, logs: [] }) }; }
+        async rechazarHito() { return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 5, hash: TX_HASH, logs: [] }) }; }
+        async retirarReembolso() {
+            return {
+                hash: TX_HASH,
+                wait: async () => ({
+                    status: 1, blockNumber: 6, hash: TX_HASH,
+                    logs: [{ _parsed: { name: "ReembolsoRetirado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n } } }]
+                })
+            };
+        }
+    }
+
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: RoleProvider, JsonRpcProvider: RoleProvider, Contract: RoleContract, Interface: RoleInterface }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, concurrenciaRpc: 2, rpcLectura: "https://rpc.example" }
+    });
+
+    const lista = await api.listarProyectos();
+    assert.equal(lista.length, 5);
+    assert.ok(maxEnVuelo <= 2, `Concurrencia excedida: ${maxEnVuelo}`);
+
+    let enviado = null;
+    await api.autorizarTokens(500_000000n, { alEnviar: (h) => { enviado = h; } });
+    assert.equal(enviado, TX_HASH);
+
+    const resDep = await api.depositar(1, 500_000000n);
+    assert.equal(resDep.eventos[0].nombre, "AporteRealizado");
+
+    const resAprob = await api.aprobarHito(1);
+    assert.equal(resAprob.eventos[0].nombre, "HitoAprobado");
+
+    await api.aceptarVerificador(1);
+    await api.rechazarHito(1, "Motivo");
+    const resReemb = await api.retirarReembolso(1);
+    assert.equal(resReemb.monto, 500_000000n);
+});

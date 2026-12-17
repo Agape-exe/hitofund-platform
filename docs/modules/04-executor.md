@@ -122,8 +122,10 @@ Al pulsar **"Generar metadatos JSON y calcular SHA-256"** en `create-project.htm
 4. Usar el selector de billetera en la barra superior (o el panel **MODO SIMULACIÓN**) para elegir una de las 8 cuentas simuladas (`Ejecutor 1`, `Verificador 1`, ...) o `Desconectada`. Ejecutor 1 tiene los proyectos #1, #2 y #6.
 5. Para restaurar los proyectos iniciales del Mock, pulsar **"Reiniciar datos demo"** (solo aparece en modo simulación). Tras reiniciar, la billetera queda desconectada.
 
-### 6.2 Modo blockchain (Módulo 02)
-El modo se cambia en `frontend/config/modo.js` (`'mock'` o `'blockchain'`). Hoy el adaptador blockchain solo implementa billetera y red; el resto lanza `NO_IMPLEMENTADO`, y las pantallas lo muestran como error. Cuando el Módulo 02 complete el adaptador con los contratos desplegados, las 4 pantallas funcionarán sin cambios.
+### 6.2 Modo blockchain (Módulo 02 + Sepolia)
+El modo se cambia en `frontend/config/modo.js` (`'mock'` o `'blockchain'`). El adaptador `frontend/shared/blockchain/adaptador-blockchain.js` ya implementa las 30 operaciones de la interfaz común (`ethers.js v6`, `Provider`, `Signer`, `tx.wait()`, parseo de eventos y traducción de errores) apoyado en `frontend/config/contratos.js` (`CONTRATOS_SEPOLIA`, `SEPOLIA_CHAIN_PARAMS`, `ABI_HITOFUND`, `ABI_TOKEN`). Además, `frontend/shared/navigation/header.js` detecta la red actual y ofrece el botón **"Cambiar a Sepolia"** (con manejo de error `4902`).
+
+Mientras `CONTRATOS_SEPOLIA.hitoFund` y `CONTRATOS_SEPOLIA.token` estén vacíos, las operaciones de contrato lanzan `NO_IMPLEMENTADO` sin simular transacciones. Al registrar las direcciones desplegadas en Sepolia, las 4 pantallas funcionarán sin cambios.
 
 ---
 
@@ -131,7 +133,7 @@ El modo se cambia en `frontend/config/modo.js` (`'mock'` o `'blockchain'`). Hoy 
 
 Resultados tras la migración a la interfaz común (16/12/2026). Las cifras anteriores (16/16 con Node v22.16.0) están en `04-executor-integration-audit.md`.
 
-**Node.js v24.13.0** (`node --test tests/evidence/hash-and-metadata.test.mjs tests/executor/executor-flow.test.mjs`): **16/16 aprobadas**.
+**Node.js** (`node --test tests/evidence/hash-and-metadata.test.mjs tests/executor/executor-flow.test.mjs tests/blockchain/blockchain-adapter.test.mjs`): **20/20 aprobadas** (incluyendo 4 pruebas unitarias del adaptador blockchain con proveedor EIP-1193 y `ethers` simulados).
 
 | Escenario | Resultado obtenido |
 |---|---|
@@ -158,7 +160,7 @@ Resultados tras la migración a la interfaz común (16/12/2026). Las cifras ante
 
 ## 8. Limitaciones y Dependencias Pendientes
 
-- **Módulo 02 (contratos):** el adaptador blockchain aún no implementa token ni contratos; en ese modo las pantallas muestran `NO_IMPLEMENTADO`.
+- **Módulo 02 (despliegue en Sepolia):** el adaptador blockchain ya implementa las operaciones de contrato y token en código, pero faltan las direcciones desplegadas en `frontend/config/contratos.js` y la validación en vivo sobre Sepolia.
 - **Pendiente del equipo: dónde publicar los metadatos.** La descripción, los nombres y los criterios no están en el contrato, solo en el JSON de `metadatosURI`:
   - La copia local que guarda "Crear proyecto" solo existe en el navegador donde se creó. Otras cuentas, equipos o navegadores (por ejemplo, el verificador) no la tienen.
   - Leer Google Drive con `fetch` desde la página no sirve tal como está. Comprobado el 16/12/2026 con un identificador inexistente desde `http://127.0.0.1`: el enlace `/file/d/<id>/view` responde una página HTML del visor (permite CORS, pero esos bytes nunca son el JSON, así que el hash no coincide), y los enlaces de descarga `/uc?export=download&id=<id>` y `drive.usercontent.google.com/download` los bloquea el navegador por CORS (sin `Access-Control-Allow-Origin`). No se probó con un archivo público real.

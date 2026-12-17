@@ -1,31 +1,44 @@
 // @ts-check
 /**
- * HitoFund · adaptador BLOCKCHAIN (Estudiante 2).
+ * HitoFund · adaptador BLOCKCHAIN (ethers.js v6 + MetaMask + Sepolia).
  *
- * Implementado: billetera y red (conectar, desconectar, obtenerCuenta, obtenerRed,
- * cambiarRed, obtenerSaldoEth, obtenerTiempo y escuchar).
- * Pendiente: token y contratos. Esas funciones lanzan NO_IMPLEMENTADO. Al
- * implementarlas, traducir los `revert` con errorDesdeMotivo().
+ * Reutiliza `detectarMetaMask` / `errorDeBilletera` (shared/wallet/billetera.js),
+ * `cargarEthers` (shared/blockchain/ethers.js) y la configuración centralizada
+ * `CONTRATOS_SEPOLIA` / `ABI_*` (config/contratos.js).
+ *
+ * Nota: Si `CONTRATOS_SEPOLIA.hitoFund` o `CONTRATOS_SEPOLIA.token` están vacíos
+ * (pendiente despliegue en Sepolia), las operaciones de contrato informan claramente
+ * que faltan las direcciones desplegadas y nunca simulan transacciones exitosas.
  *
  * @module shared/blockchain/adaptador-blockchain
  */
 
-import { METODOS_API } from '../api/interfaz.js';
-import { RED_ESPERADA } from '../api/contrato.js';
-import { errorPropio } from '../api/errores.js';
-import { normalizarDireccion } from '../api/formato.js';
+import {
+  RED_ESPERADA,
+  CATEGORIAS,
+  ESTADOS_PROYECTO,
+  ESTADOS_HITO,
+  MAX_HITOS,
+  HASH_CERO,
+  EVENTOS,
+} from '../api/contrato.js';
+import { errorPropio, errorDesdeMotivo, HitoFundError } from '../api/errores.js';
+import { normalizarDireccion, normalizarHash, mismaDireccion } from '../api/formato.js';
 import { detectarMetaMask, errorDeBilletera } from '../wallet/billetera.js';
 import { cargarEthers } from './ethers.js';
+import { CONTRATOS_SEPOLIA, ABI_HITOFUND, ABI_TOKEN } from '../../config/contratos.js';
 
 /** Recuerda que el usuario pulsó "desconectar" (MetaMask sigue autorizando el sitio). */
 export const CLAVE_DESCONECTADO = 'hitofund:billetera-desconectada';
 const TIPOS_EVENTO = ['cuenta', 'red', 'datos'];
+const EXPLORADOR_TX = 'https://sepolia.etherscan.io/tx/';
 
 /**
  * @param {object} [opciones] Solo para pruebas; las pantallas usan los valores por defecto.
  * @param {() => import('../wallet/billetera.js').ProveedorEip1193|null} [opciones.obtenerProveedor]
  * @param {() => Promise<any>} [opciones.ethers]
  * @param {Pick<Storage, 'getItem'|'setItem'|'removeItem'>} [opciones.almacenamiento]
+ * @param {{ hitoFund?: string, token?: string, bloqueDespliegue?: number, rpcLectura?: string }} [opciones.contratos]
  * @returns {import('../api/interfaz.js').HitoFundApi}
  */
 export function crearAdaptadorBlockchain(opciones = {}) {
@@ -33,6 +46,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     obtenerProveedor = detectarMetaMask,
     ethers = cargarEthers,
     almacenamiento = globalThis.localStorage,
+    contratos = CONTRATOS_SEPOLIA,
   } = opciones;
 
   /** @type {Record<string, Set<Function>>} */
@@ -41,9 +55,9 @@ export function crearAdaptadorBlockchain(opciones = {}) {
   let ultimaCuenta;
   let suscrito = false;
 
-  const desconectadoLocal = () => almacenamiento?.getItem(CLAVE_DESCONECTADO) === '1';
+  const desconectadoLocal = () => almacenamiento?.getItem?.(CLAVE_DESCONECTADO) === '1';
 
-  /** @param {'cuenta'|'red'} tipo @param {unknown} valor */
+  /** @param {'cuenta'|'red'|'datos'} tipo @param {unknown} valor */
   function notificar(tipo, valor) {
     for (const fn of oyentes[tipo]) {
       try {
@@ -79,6 +93,18 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     return proveedor;
   }
 
+  /** @param {'hitoFund'|'token'} cual */
+  function exigirDireccionContrato(cual) {
+    const dir = contratos?.[cual];
+    if (!dir) {
+      throw errorPropio(
+        'NO_IMPLEMENTADO',
+        `Falta la dirección desplegada de ${cual} en Sepolia (frontend/config/contratos.js).`
+      );
+    }
+    return normalizarDireccion(dir);
+  }
+
   /** @param {string} method @param {unknown[]} [params] */
   async function pedir(method, params) {
     const proveedor = exigirProveedor();
@@ -95,6 +121,15 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     return cuentas?.length ? normalizarDireccion(cuentas[0]) : null;
   }
 
+  async function resolverCuenta(direccion) {
+    if (direccion !== undefined && direccion !== null) {
+      return normalizarDireccion(direccion);
+    }
+    const cuenta = await cuentaConectada();
+    if (!cuenta) throw errorPropio('BILLETERA_NO_CONECTADA');
+    return cuenta;
+  }
+
   async function chainIdActual() {
     return Number(await pedir('eth_chainId'));
   }
@@ -108,20 +143,199 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     if (await chainIdActual() !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
     try {
       const { BrowserProvider } = await ethers();
-      // Uno nuevo por lectura: así no arrastra la red anterior.
       return await lectura(new BrowserProvider(eip1193, 'any'));
     } catch (error) {
-      throw errorDeBilletera(error);
+      throw traducirError(error);
     }
   }
 
-  /** @type {Record<string, any>} */
-  const api = { modo: 'blockchain', simulacion: null };
-  for (const nombre of Object.keys(METODOS_API)) {
-    api[nombre] = async () => { throw errorPropio('NO_IMPLEMENTADO', `api.${nombre}()`); };
+  /**
+   * Obtiene un provider de lectura en Sepolia: BrowserProvider si MetaMask está en Sepolia,
+   * o JsonRpcProvider público si MetaMask no está conectado o está ausente.
+   */
+  async function providerLectura() {
+    const e = await ethers();
+    const eip1193 = obtenerProveedor();
+    if (eip1193) {
+      const cid = Number(await eip1193.request({ method: 'eth_chainId' }));
+      if (cid === RED_ESPERADA.chainId) {
+        return new e.BrowserProvider(eip1193, 'any');
+      }
+      if (!contratos?.rpcLectura) throw errorPropio('RED_INCORRECTA');
+    }
+    if (!contratos?.rpcLectura) throw errorPropio('SIN_BILLETERA');
+    return new e.JsonRpcProvider(contratos.rpcLectura, RED_ESPERADA.chainId);
   }
 
-  Object.assign(api, {
+  /** @param {'hitoFund'|'token'} cual */
+  async function contratoLectura(cual) {
+    const dir = exigirDireccionContrato(cual);
+    const { Contract } = await ethers();
+    const abi = cual === 'hitoFund' ? ABI_HITOFUND : ABI_TOKEN;
+    const prov = await providerLectura();
+    return { contract: new Contract(dir, abi, prov), provider: prov };
+  }
+
+  /** @param {'hitoFund'|'token'} cual @param {string} [cuentaEsperada] */
+  async function contratoEscritura(cual, cuentaEsperada) {
+    const dir = exigirDireccionContrato(cual);
+    const eip1193 = exigirProveedor();
+    if (await chainIdActual() !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
+    const cuenta = cuentaEsperada ? normalizarDireccion(cuentaEsperada) : await cuentaConectada();
+    if (!cuenta) throw errorPropio('BILLETERA_NO_CONECTADA');
+    const activa = await cuentaConectada();
+    if (!activa || !mismaDireccion(activa, cuenta)) {
+      throw errorPropio('BILLETERA_NO_CONECTADA', 'La cuenta conectada cambió durante la operación.');
+    }
+    const { BrowserProvider, Contract } = await ethers();
+    const provider = new BrowserProvider(eip1193, 'any');
+    const signer = await provider.getSigner(cuenta);
+    const signerAddr = normalizarDireccion(await signer.getAddress());
+    if (!mismaDireccion(signerAddr, cuenta)) {
+      throw errorPropio('BILLETERA_NO_CONECTADA', 'El Signer no coincide con la cuenta conectada.');
+    }
+    const abi = cual === 'hitoFund' ? ABI_HITOFUND : ABI_TOKEN;
+    return { contract: new Contract(dir, abi, signer), provider, signer, cuenta };
+  }
+
+  /** @param {unknown} error */
+  function traducirError(error) {
+    if (error instanceof HitoFundError) return error;
+    const e = /** @type {any} */ (error);
+    const codigo = e?.data?.originalError?.code ?? e?.info?.error?.code ?? e?.error?.code ?? e?.code;
+    if (codigo === 4001 || codigo === 'ACTION_REJECTED' || codigo === 4902 || codigo === -32002) {
+      return errorDeBilletera(error);
+    }
+    const motivo = e?.reason ?? e?.revert?.args?.[0];
+    if (typeof motivo === 'string' && motivo.length > 0) {
+      return errorDesdeMotivo(motivo, error);
+    }
+    return errorDeBilletera(error);
+  }
+
+  /** @param {any} logParsed @param {string} contratoNombre @param {number} bloque @param {number} timestamp @param {string} hashTx */
+  function normalizarEvento(logParsed, contratoNombre, bloque, timestamp, hashTx) {
+    const nombre = logParsed.name;
+    const campos = EVENTOS[/** @type {'HitoFund'|'HitoFundToken'} */ (contratoNombre)]?.[nombre] || [];
+    /** @type {Record<string, any>} */
+    const datos = {};
+    campos.forEach((campo, idx) => {
+      let val = logParsed.args?.[campo] ?? logParsed.args?.[idx];
+      if (campo === 'categoria' && typeof val !== 'string') {
+        val = CATEGORIAS[Number(val)] ?? 'Empresarial';
+      } else if (typeof val === 'bigint') {
+        const esEnteroPequeno = ['id', 'indiceHito', 'intento'].includes(campo);
+        val = esEnteroPequeno ? Number(val) : val;
+      } else if (typeof val === 'string' && /^0x[0-9a-fA-F]{40}$/.test(val)) {
+        val = val.toLowerCase();
+      } else if (typeof val === 'string' && /^0x[0-9a-fA-F]{64}$/.test(val)) {
+        val = val.toLowerCase();
+      }
+      datos[campo] = val;
+    });
+    const idProyecto = contratoNombre === 'HitoFund' && datos.id !== undefined ? Number(datos.id) : null;
+    return { contrato: /** @type {'HitoFund'|'HitoFundToken'} */ (contratoNombre), nombre, idProyecto, datos, bloque, timestamp, hashTx };
+  }
+
+  /**
+   * Ejecuta una transacción con Signer, avisa `alEnviar(hash)`, espera `tx.wait()` y parsea eventos.
+   * @param {() => Promise<any>} enviarFn
+   * @param {'HitoFund'|'HitoFundToken'} contratoNombre
+   * @param {import('../api/interfaz.js').OpcionesTx} [opcionesTx]
+   */
+  async function ejecutarTx(enviarFn, contratoNombre, opcionesTx) {
+    try {
+      const { Interface } = await ethers();
+      const iface = new Interface(contratoNombre === 'HitoFund' ? ABI_HITOFUND : ABI_TOKEN);
+      const tx = await enviarFn();
+      if (typeof opcionesTx?.alEnviar === 'function') {
+        opcionesTx.alEnviar(tx.hash);
+      }
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        throw errorPropio('DESCONOCIDO', 'La transacción fue revertida en la blockchain.');
+      }
+      const prov = await providerLectura();
+      let timestamp = Math.floor(Date.now() / 1000);
+      try {
+        const bloque = await prov.getBlock(receipt.blockNumber);
+        if (bloque?.timestamp) timestamp = Number(bloque.timestamp);
+      } catch {
+        // Fallback si el RPC tarda en indexar el bloque recién minado
+      }
+      /** @type {import('../api/interfaz.js').Evento[]} */
+      const eventos = [];
+      for (const log of receipt.logs || []) {
+        try {
+          const parsed = iface.parseLog(log);
+          if (parsed && EVENTOS[contratoNombre]?.[parsed.name]) {
+            eventos.push(normalizarEvento(parsed, contratoNombre, Number(receipt.blockNumber), timestamp, receipt.hash));
+          }
+        } catch {
+          // Log perteneciente a otro contrato
+        }
+      }
+      const resultado = {
+        hash: receipt.hash,
+        simulado: false,
+        bloque: Number(receipt.blockNumber),
+        timestamp,
+        eventos,
+        enlaceExplorador: `${EXPLORADOR_TX}${receipt.hash}`,
+      };
+      notificar('datos', resultado);
+      return resultado;
+    } catch (error) {
+      throw traducirError(error);
+    }
+  }
+
+  /** @param {any} p */
+  function mapearProyecto(p) {
+    return {
+      id: Number(p.id),
+      ejecutor: normalizarDireccion(p.ejecutor),
+      verificador: normalizarDireccion(p.verificador),
+      titulo: p.titulo,
+      categoria: CATEGORIAS[Number(p.categoria)] ?? 'Empresarial',
+      meta: BigInt(p.meta),
+      recaudado: BigInt(p.recaudado),
+      pagado: BigInt(p.pagado),
+      fechaLimiteAceptacion: Number(p.fechaLimiteAceptacion),
+      fechaLimiteFinanciacion: Number(p.fechaLimiteFinanciacion),
+      plazoRevision: Number(p.plazoRevision),
+      metadatosURI: p.metadatosURI,
+      metadatosHash: String(p.metadatosHash || HASH_CERO).toLowerCase(),
+      estado: ESTADOS_PROYECTO[Number(p.estado)] ?? 'EsperandoVerificador',
+      hitoActual: Number(p.hitoActual),
+      cantidadHitos: Number(p.cantidadHitos),
+      saldoReembolsable: BigInt(p.saldoReembolsable),
+      totalReembolsado: BigInt(p.totalReembolsado),
+      creadoEn: Number(p.creadoEn),
+    };
+  }
+
+  /** @param {any} h @param {number} indice */
+  function mapearHito(h, indice) {
+    return {
+      indice,
+      entregable: h.entregable,
+      monto: BigInt(h.monto),
+      fechaLimite: Number(h.fechaLimite),
+      estado: ESTADOS_HITO[Number(h.estado)] ?? 'Pendiente',
+      evidenciaURI: h.evidenciaURI,
+      evidenciaHash: String(h.evidenciaHash || HASH_CERO).toLowerCase(),
+      fechaEnvio: Number(h.fechaEnvio),
+      motivoRechazo: h.motivoRechazo,
+      intentos: Number(h.intentos),
+    };
+  }
+
+  /** @type {import('../api/interfaz.js').HitoFundApi} */
+  const api = {
+    modo: 'blockchain',
+    simulacion: null,
+
     async conectar() {
       const cuentas = await pedir('eth_requestAccounts');
       if (!cuentas?.length) throw errorPropio('BILLETERA_NO_CONECTADA');
@@ -149,34 +363,390 @@ export function crearAdaptadorBlockchain(opciones = {}) {
       await pedir('wallet_switchEthereumChain', [{ chainId: RED_ESPERADA.chainIdHex }]);
     },
 
-    async obtenerSaldoEth(/** @type {string|undefined|null} */ direccion) {
-      let cuenta;
-      if (direccion === undefined || direccion === null) {
-        exigirProveedor();
-        cuenta = await cuentaConectada();
-        if (!cuenta) throw errorPropio('BILLETERA_NO_CONECTADA');
-      } else {
-        cuenta = normalizarDireccion(direccion);
-      }
+    async obtenerSaldoEth(direccion) {
+      const cuenta = await resolverCuenta(direccion);
       return leerEnSepolia((p) => p.getBalance(cuenta));
     },
 
     async obtenerTiempo() {
-      return leerEnSepolia(async (p) => (await p.getBlock('latest')).timestamp);
+      return leerEnSepolia(async (p) => Number((await p.getBlock('latest')).timestamp));
     },
 
-    /** @param {'cuenta'|'red'|'datos'} tipo @param {(valor?: any) => void} fn */
     escuchar(tipo, fn) {
       if (!TIPOS_EVENTO.includes(tipo)) {
         throw errorPropio('FORMATO_INVALIDO', `tipo debe ser uno de: ${TIPOS_EVENTO.join(', ')}`);
       }
       if (typeof fn !== 'function') throw errorPropio('FORMATO_INVALIDO', 'fn debe ser una función');
-      // 'datos' todavía no avisa nada: aún no hay transacciones en este modo.
       suscribir();
       oyentes[tipo].add(fn);
       return () => { oyentes[tipo].delete(fn); };
     },
-  });
 
-  return /** @type {any} */ (api);
+    // — Token htPEN —
+    async obtenerSaldoToken(direccion) {
+      try {
+        const cuenta = await resolverCuenta(direccion);
+        const { contract } = await contratoLectura('token');
+        return BigInt(await contract.balanceOf(cuenta));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async obtenerAllowance(direccion) {
+      try {
+        const cuenta = await resolverCuenta(direccion);
+        const hitoFundDir = exigirDireccionContrato('hitoFund');
+        const { contract } = await contratoLectura('token');
+        return BigInt(await contract.allowance(cuenta, hitoFundDir));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async autorizarTokens(monto, opcionesTx) {
+      if (typeof monto !== 'bigint') throw errorPropio('FORMATO_INVALIDO', 'monto debe ser bigint');
+      const hitoFundDir = exigirDireccionContrato('hitoFund');
+      const { contract } = await contratoEscritura('token');
+      return ejecutarTx(() => contract.approve(hitoFundDir, monto), 'HitoFundToken', opcionesTx);
+    },
+
+    async solicitarFaucet(opcionesTx) {
+      const { contract } = await contratoEscritura('token');
+      return ejecutarTx(() => contract.faucet(), 'HitoFundToken', opcionesTx);
+    },
+
+    async estadoFaucet(direccion) {
+      try {
+        const cuenta = await resolverCuenta(direccion);
+        const { contract } = await contratoLectura('token');
+        const [puedeUsar, proximo, cantidad] = await Promise.all([
+          contract.puedeUsarFaucet(cuenta),
+          contract.proximoFaucet(cuenta),
+          contract.CANTIDAD_FAUCET(),
+        ]);
+        return { puedeUsar: Boolean(puedeUsar), proximo: Number(proximo), cantidad: BigInt(cantidad) };
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    // — Lecturas de HitoFund —
+    async obtenerProyecto(id) {
+      try {
+        const { contract } = await contratoLectura('hitoFund');
+        return mapearProyecto(await contract.obtenerProyecto(BigInt(id)));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async obtenerHitos(id) {
+      try {
+        const { contract } = await contratoLectura('hitoFund');
+        const lista = await contract.obtenerHitos(BigInt(id));
+        return Array.from(lista).map((h, i) => mapearHito(h, i));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async listarProyectos(filtro = {}) {
+      try {
+        const { contract } = await contratoLectura('hitoFund');
+        const total = Number(await contract.totalProyectos());
+        const concurrencia = Math.max(1, Number(contratos?.concurrenciaRpc || 5));
+        const proyectos = [];
+        for (let inicio = 1; inicio <= total; inicio += concurrencia) {
+          const fin = Math.min(total, inicio + concurrencia - 1);
+          const ids = [];
+          for (let id = inicio; id <= fin; id++) ids.push(id);
+          const lote = await Promise.all(ids.map((id) => contract.obtenerProyecto(BigInt(id)).then(mapearProyecto)));
+          for (const p of lote) {
+            if (filtro.estado && p.estado !== filtro.estado) continue;
+            if (filtro.categoria && p.categoria !== filtro.categoria) continue;
+            proyectos.push(p);
+          }
+        }
+        return proyectos;
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async misProyectos(direccion) {
+      try {
+        const cuenta = await resolverCuenta(direccion);
+        const { contract } = await contratoLectura('hitoFund');
+        const todos = await api.listarProyectos();
+        /** @type {import('../api/interfaz.js').MisProyectos} */
+        const res = { comoEjecutor: [], comoVerificador: [], comoAportante: [] };
+        for (const p of todos) {
+          if (mismaDireccion(p.ejecutor, cuenta)) {
+            res.comoEjecutor.push(p);
+          } else if (mismaDireccion(p.verificador, cuenta)) {
+            res.comoVerificador.push(p);
+          } else {
+            const aporte = BigInt(await contract.aportes(BigInt(p.id), cuenta));
+            if (aporte > 0n) res.comoAportante.push(p);
+          }
+        }
+        return res;
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async obtenerRol(id, direccion) {
+      try {
+        const cuenta = direccion ? normalizarDireccion(direccion) : await cuentaConectada();
+        if (!cuenta) return 'visitante';
+        const { contract } = await contratoLectura('hitoFund');
+        const p = mapearProyecto(await contract.obtenerProyecto(BigInt(id)));
+        if (mismaDireccion(p.ejecutor, cuenta)) return 'ejecutor';
+        if (mismaDireccion(p.verificador, cuenta)) return 'verificador';
+        const aporte = BigInt(await contract.aportes(BigInt(id), cuenta));
+        return aporte > 0n ? 'aportante' : 'visitante';
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async obtenerAportes(id) {
+      try {
+        const { contract } = await contratoLectura('hitoFund');
+        const lista = await contract.obtenerAportantes(BigInt(id));
+        return Promise.all(
+          Array.from(lista).map(async (dir) => {
+            const addr = normalizarDireccion(dir);
+            const [monto, reimb] = await Promise.all([
+              contract.aportes(BigInt(id), addr),
+              contract.reembolsado(BigInt(id), addr),
+            ]);
+            return { direccion: addr, monto: BigInt(monto), reembolsado: Boolean(reimb) };
+          })
+        );
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async reembolsoDisponible(id, direccion) {
+      try {
+        const cuenta = await resolverCuenta(direccion);
+        const { contract } = await contratoLectura('hitoFund');
+        return BigInt(await contract.reembolsoDisponible(BigInt(id), cuenta));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async hayVencimiento(id) {
+      try {
+        const { contract } = await contratoLectura('hitoFund');
+        return Boolean(await contract.hayVencimiento(BigInt(id)));
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    async obtenerHistorial(filtro = {}) {
+      try {
+        const { contract: hitoFundContract, provider } = await contratoLectura('hitoFund');
+        const { contract: tokenContract } = await contratoLectura('token');
+        const desde = Number(contratos?.bloqueDespliegue || 0);
+        const paso = Math.max(1, Number(contratos?.maxRangoBloques || 10000));
+        const ultimoBloque = Number(await provider.getBlockNumber());
+
+        const bloquesCache = new Map();
+        const vistos = new Set();
+        /** @type {Array<{ ev: import('../api/interfaz.js').Evento, indiceLog: number, txIndex: number }>} */
+        const recolectados = [];
+
+        const agregarLogs = async (logs, contratoNombre) => {
+          for (let i = 0; i < logs.length; i++) {
+            const log = logs[i];
+            const nombre = log?.fragment?.name;
+            if (!nombre || !EVENTOS[contratoNombre]?.[nombre]) continue;
+            const indiceLog = Number(log.index ?? log.logIndex ?? i);
+            const txIndex = Number(log.transactionIndex ?? 0);
+            const clave = `${String(log.transactionHash).toLowerCase()}:${indiceLog}:${nombre}`;
+            if (vistos.has(clave)) continue;
+            vistos.add(clave);
+
+            let ts = bloquesCache.get(log.blockNumber);
+            if (ts === undefined) {
+              try {
+                const b = await provider.getBlock(log.blockNumber);
+                ts = Number(b?.timestamp || 0);
+              } catch {
+                ts = 0;
+              }
+              bloquesCache.set(log.blockNumber, ts);
+            }
+
+            const ev = normalizarEvento(
+              { name: nombre, args: log.args },
+              contratoNombre,
+              Number(log.blockNumber),
+              ts,
+              log.transactionHash
+            );
+            if (filtro.idProyecto !== undefined && ev.idProyecto !== filtro.idProyecto) continue;
+            if (filtro.cuenta) {
+              const c = normalizarDireccion(filtro.cuenta);
+              const coincide = Object.values(ev.datos).some((v) => typeof v === 'string' && v.toLowerCase() === c);
+              if (!coincide) continue;
+            }
+            recolectados.push({ ev, indiceLog, txIndex });
+          }
+        };
+
+        for (let bInicio = desde; bInicio <= ultimoBloque; bInicio += paso) {
+          const bFin = Math.min(ultimoBloque, bInicio + paso - 1);
+          const [logsHitoFund, logsApproval, logsFaucet] = await Promise.all([
+            hitoFundContract.queryFilter('*', bInicio, bFin),
+            tokenContract.queryFilter('Approval', bInicio, bFin),
+            tokenContract.queryFilter('FaucetUsado', bInicio, bFin),
+          ]);
+          await agregarLogs(logsHitoFund, 'HitoFund');
+          await agregarLogs([...logsApproval, ...logsFaucet], 'HitoFundToken');
+        }
+
+        recolectados.sort((a, b) => {
+          if (a.ev.bloque !== b.ev.bloque) return a.ev.bloque - b.ev.bloque;
+          if (a.txIndex !== b.txIndex) return a.txIndex - b.txIndex;
+          return a.indiceLog - b.indiceLog;
+        });
+
+        return recolectados.map((item) => item.ev);
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    // — Escrituras de HitoFund —
+    async crearProyecto(datos, hitos, opcionesTx) {
+      exigirDireccionContrato('hitoFund');
+      if (!datos || typeof datos !== 'object') {
+        throw errorPropio('FORMATO_INVALIDO', 'datos del proyecto es obligatorio');
+      }
+      const catIdx = CATEGORIAS.indexOf(datos.categoria);
+      if (catIdx < 0) throw errorPropio('FORMATO_INVALIDO', `Categoría inválida: ${datos.categoria}`);
+      if (typeof datos.meta !== 'bigint' || datos.meta <= 0n) {
+        throw errorPropio('FORMATO_INVALIDO', 'meta debe ser bigint positivo');
+      }
+      if (!Array.isArray(hitos) || hitos.length < 1 || hitos.length > MAX_HITOS) {
+        throw errorPropio('FORMATO_INVALIDO', `hitos debe ser un arreglo de 1 a ${MAX_HITOS} elementos`);
+      }
+      if (
+        !Number.isInteger(datos.fechaLimiteAceptacion) ||
+        !Number.isInteger(datos.fechaLimiteFinanciacion) ||
+        !Number.isInteger(datos.plazoRevision) ||
+        datos.plazoRevision <= 0
+      ) {
+        throw errorPropio('FORMATO_INVALIDO', 'Las fechas y el plazo de revisión deben ser enteros positivos');
+      }
+
+      const entregables = hitos.map((h, i) => {
+        if (!h || typeof h.entregable !== 'string' || !h.entregable.trim()) {
+          throw errorPropio('FORMATO_INVALIDO', `Hito ${i + 1}: entregable inválido`);
+        }
+        return h.entregable;
+      });
+      const montos = hitos.map((h, i) => {
+        if (typeof h.monto !== 'bigint' || h.monto <= 0n) {
+          throw errorPropio('FORMATO_INVALIDO', `Hito ${i + 1}: monto debe ser bigint positivo`);
+        }
+        return h.monto;
+      });
+      const fechas = hitos.map((h, i) => {
+        if (!Number.isInteger(h.fechaLimite) || h.fechaLimite <= 0) {
+          throw errorPropio('FORMATO_INVALIDO', `Hito ${i + 1}: fechaLimite debe ser entero positivo`);
+        }
+        return BigInt(h.fechaLimite);
+      });
+
+      const tupla = {
+        titulo: datos.titulo,
+        categoria: catIdx,
+        verificador: normalizarDireccion(datos.verificador),
+        meta: datos.meta,
+        fechaLimiteAceptacion: BigInt(datos.fechaLimiteAceptacion),
+        fechaLimiteFinanciacion: BigInt(datos.fechaLimiteFinanciacion),
+        plazoRevision: BigInt(datos.plazoRevision),
+        metadatosURI: datos.metadatosURI,
+        metadatosHash: normalizarHash(datos.metadatosHash),
+      };
+      const { contract } = await contratoEscritura('hitoFund');
+      const res = await ejecutarTx(
+        () => contract.crearProyecto(tupla, entregables, montos, fechas),
+        'HitoFund',
+        opcionesTx
+      );
+      const evCreado = res.eventos.find((e) => e.nombre === 'ProyectoCreado');
+      const id = evCreado?.datos?.id ?? Number(await contract.totalProyectos());
+      return { ...res, id };
+    },
+
+    async aceptarVerificador(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.aceptarVerificador(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async rechazarEncargo(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.rechazarEncargo(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async resolverAceptacionVencida(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.resolverAceptacionVencida(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async resolverFinanciacionVencida(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.resolverFinanciacionVencida(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async depositar(id, monto, opcionesTx) {
+      if (typeof monto !== 'bigint') throw errorPropio('FORMATO_INVALIDO', 'monto debe ser bigint');
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.depositar(BigInt(id), monto), 'HitoFund', opcionesTx);
+    },
+
+    async presentarEvidencia(id, indiceHito, enlace, hash, opcionesTx) {
+      const hashNorm = normalizarHash(hash);
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(
+        () => contract.presentarEvidencia(BigInt(id), BigInt(indiceHito), enlace, hashNorm),
+        'HitoFund',
+        opcionesTx
+      );
+    },
+
+    async aprobarHito(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.aprobarHito(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async rechazarHito(id, motivo, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.rechazarHito(BigInt(id), motivo), 'HitoFund', opcionesTx);
+    },
+
+    async cancelar(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      return ejecutarTx(() => contract.cancelar(BigInt(id)), 'HitoFund', opcionesTx);
+    },
+
+    async retirarReembolso(id, opcionesTx) {
+      const { contract } = await contratoEscritura('hitoFund');
+      const res = await ejecutarTx(() => contract.retirarReembolso(BigInt(id)), 'HitoFund', opcionesTx);
+      const ev = res.eventos.find((e) => e.nombre === 'ReembolsoRetirado');
+      return { ...res, monto: ev?.datos?.monto ?? 0n };
+    },
+  };
+
+  return api;
 }

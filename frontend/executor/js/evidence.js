@@ -11,7 +11,8 @@ import {
     CLASES_ESTADO_HITO,
     ahoraCadena,
     obtenerProyectoConHitos,
-    cargarMetadatos
+    cargarMetadatos,
+    enlaceTransaccion
 } from "./interfaz-ejecutor.js";
 
 function escapeHtml(texto) {
@@ -187,7 +188,17 @@ async function manejarEnvioEvidencia(e) {
     btn.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
 
     try {
-        const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado);
+        const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado, {
+            alEnviar: (hash) => {
+                const urlTx = enlaceTransaccion(hash);
+                setBanner(
+                    "info",
+                    `<strong>Transacción enviada — pendiente de confirmación...</strong><br>` +
+                    `Hash: <span class="hf-mono">${escapeHtml(hash)}</span>` +
+                    (urlTx ? ` · <a href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : "")
+                );
+            }
+        });
         const evento = res.eventos.find((ev) => ev.nombre === "EvidenciaPresentada");
         const receipt = document.getElementById("ev-receipt");
         receipt.hidden = false;
