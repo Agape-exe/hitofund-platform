@@ -23,7 +23,7 @@ import {
   EVENTOS,
 } from '../api/contrato.js';
 import { errorPropio, errorDesdeMotivo, HitoFundError } from '../api/errores.js';
-import { normalizarDireccion, normalizarHash, mismaDireccion } from '../api/formato.js';
+import { normalizarDireccion, normalizarHash, mismaDireccion, esDireccionValida, esHashValido } from '../api/formato.js';
 import { detectarMetaMask, errorDeBilletera } from '../wallet/billetera.js';
 import { cargarEthers } from './ethers.js';
 import { CONTRATOS_SEPOLIA, ABI_HITOFUND, ABI_TOKEN } from '../../config/contratos.js';
@@ -620,6 +620,100 @@ export function crearAdaptadorBlockchain(opciones = {}) {
         });
 
         return recolectados.map((item) => item.ev);
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
+    /**
+     * Consulta de solo lectura del estado/recibo de una transacción por su hash.
+     * Nunca envía transacciones ni solicita firma de MetaMask.
+     * @param {string} hashTx
+     */
+    async obtenerEstadoTransaccion(hashTx) {
+      const hashNorm = normalizarHash(hashTx);
+      const eip1193 = obtenerProveedor();
+      if (eip1193) {
+        const cid = await chainIdActual();
+        if (cid !== RED_ESPERADA.chainId) {
+          throw errorPropio('RED_INCORRECTA');
+        }
+      }
+      try {
+        const { Interface } = await ethers();
+        const prov = await providerLectura();
+        const receipt = await prov.getTransactionReceipt(hashNorm);
+        if (receipt) {
+          const hashReciboRaw = receipt.hash ?? receipt.transactionHash;
+          if (!esHashValido(hashReciboRaw) || normalizarHash(hashReciboRaw) !== hashNorm) {
+            return {
+              estado: 'desconocida',
+              status: null,
+              bloque: null,
+              idProyecto: null,
+              hash: hashNorm,
+              inconsistenciaRecibo: true,
+            };
+          }
+
+          if (Number(receipt.status) === 1) {
+            let idProyecto = null;
+            const dirContratoRaw = contratos?.hitoFund;
+            const dirHitoFund = esDireccionValida(dirContratoRaw) ? normalizarDireccion(dirContratoRaw) : null;
+
+            if (dirHitoFund) {
+              const iface = new Interface(ABI_HITOFUND);
+              for (const log of receipt.logs || []) {
+                if (!log || !esDireccionValida(log.address) || !mismaDireccion(log.address, dirHitoFund)) {
+                  continue;
+                }
+                try {
+                  const parsed = iface.parseLog(log);
+                  if (parsed?.name === 'ProyectoCreado') {
+                    const idExtraido = Number(parsed.args?.id ?? parsed.args?.[0]);
+                    if (Number.isInteger(idExtraido) && idExtraido > 0) {
+                      idProyecto = idExtraido;
+                      break;
+                    }
+                  }
+                } catch {
+                  // Log malformado o no decodificable
+                }
+              }
+            }
+
+            if (idProyecto === null) {
+              return {
+                estado: 'confirmada_sin_evento',
+                status: 1,
+                bloque: Number(receipt.blockNumber),
+                idProyecto: null,
+                hash: hashNorm,
+              };
+            }
+
+            return {
+              estado: 'confirmada',
+              status: 1,
+              bloque: Number(receipt.blockNumber),
+              idProyecto,
+              hash: hashNorm,
+            };
+          }
+          return {
+            estado: 'revertida',
+            status: 0,
+            bloque: Number(receipt.blockNumber),
+            idProyecto: null,
+            hash: hashNorm,
+          };
+        }
+
+        const tx = await prov.getTransaction(hashNorm);
+        if (tx) {
+          return { estado: 'pendiente', status: null, bloque: null, idProyecto: null, hash: hashNorm };
+        }
+        return { estado: 'desconocida', status: null, bloque: null, idProyecto: null, hash: hashNorm };
       } catch (error) {
         throw traducirError(error);
       }

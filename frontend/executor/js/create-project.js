@@ -1,4 +1,4 @@
-import { api, CATEGORIAS, ETIQUETAS_CATEGORIA } from "../../shared/api/index.js";
+import { api, comoHitoFundError, CATEGORIAS, ETIQUETAS_CATEGORIA } from "../../shared/api/index.js";
 import {
     construirMetadatosProyecto,
     generarMetadatosYHash
@@ -13,10 +13,14 @@ import {
     MIN_HITOS,
     aTimestampSegundos,
     validarEnlaceDrive,
-    validarProyectoYHitos
+    validarProyectoYHitos,
+    debeInvalidarMetadatosPorCuenta,
+    construirConfirmacionProyecto
 } from "../../shared/evidence/validation.js";
+import { escapeHtml } from "../../shared/evidence/html.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import { ahoraCadena, guardarCopiaMetadatos, enlaceTransaccion } from "./interfaz-ejecutor.js";
+import { crearControladorPublicacion, ejecutarFlujoPublicacion } from "./estado-publicacion.js";
 
 function toLocalDatetimeInput(unixSeconds) {
     const d = new Date(unixSeconds * 1000);
@@ -24,16 +28,9 @@ function toLocalDatetimeInput(unixSeconds) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
-
 let hitosState = [];
-let metadataCongelada = null; // { jsonExacto, hash, tamanoBytes }
+let metadataCongelada = null; // { jsonExacto, hash, tamanoBytes, ejecutorDireccion }
+const controladorPublicacion = crearControladorPublicacion();
 
 function invalidarMetadatos() {
     if (!metadataCongelada) return;
@@ -202,8 +199,8 @@ async function cargarEjemploRobotVelocista() {
     document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
     document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);
     document.getElementById("plazoRevisionDias").value = "5";
-    document.getElementById("ejecutorNombre").value = "Equipo Robótica Demo";
-    document.getElementById("ejecutorOrganizacion").value = "Universidad Demo";
+    document.getElementById("ejecutorNombre").value = "Equipo Robótica Ejemplo";
+    document.getElementById("ejecutorOrganizacion").value = "Universidad Ejemplo";
 
     hitosState = [
         {
@@ -264,7 +261,11 @@ async function manejarGenerarMetadatos() {
         }))
     });
 
-    metadataCongelada = await generarMetadatosYHash(metaObj);
+    const metaGen = await generarMetadatosYHash(metaObj);
+    metadataCongelada = {
+        ...metaGen,
+        ejecutorDireccion: String(cuenta).trim().toLowerCase()
+    };
 
     document.getElementById("metadata-hash-output").textContent = metadataCongelada.hash;
     document.getElementById("metadata-bytes-output").textContent = String(metadataCongelada.tamanoBytes);
@@ -286,103 +287,211 @@ function manejarDescargarMetadatos() {
     URL.revokeObjectURL(url);
 }
 
-async function manejarPublicacion(e) {
-    e.preventDefault();
-    limpiarErroresUI();
-
-    const cuenta = await api.obtenerCuenta();
-    const datos = leerDatosFormulario();
-    const validacion = validarProyectoYHitos(datos, hitosState, cuenta, await ahoraCadena());
-
-    const errores = [...validacion.errores];
-    const erroresPorCampo = { ...validacion.erroresPorCampo };
-
-    if (!metadataCongelada) {
-        errores.push("Debes generar los metadatos JSON y su huella SHA-256 antes de publicar.");
-    }
-
-    const enlaceUri = document.getElementById("metadatosURI").value.trim();
-    const resEnlace = validarEnlaceDrive(enlaceUri);
-    if (!resEnlace.valido) {
-        errores.push(resEnlace.motivo);
-        erroresPorCampo.metadatosURI = resEnlace.motivo;
-    }
-
-    if (errores.length > 0) {
-        mostrarErroresUI(errores, erroresPorCampo);
-        return;
-    }
-
-    const confirmar = window.confirm(
-        `¿Confirmas publicar "${datos.titulo.trim()}" con meta ${datos.meta} htPEN y ${hitosState.length} hitos?\n` +
-        `Hash de metadatos: ${metadataCongelada.hash}`
-    );
-    if (!confirmar) return;
-
+async function mostrarReciboConfirmado(id, hash, enlaceExplorador) {
+    const receiptEl = document.getElementById("publish-receipt");
     const btnPublish = document.getElementById("btn-publish");
-    const textoOriginal = btnPublish.innerHTML;
-    btnPublish.disabled = true;
-    btnPublish.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
-
-    try {
-        // Struct DatosProyecto del contrato. La descripción, los nombres y los criterios no se
-        // guardan en el contrato: van en el JSON de metadatos (metadatosURI + metadatosHash).
-        const datosProyecto = {
-            titulo: datos.titulo.trim(),
-            categoria: CATEGORIAS[Number(datos.categoria)],
-            verificador: datos.verificadorDireccion.trim(),
-            meta: parsearMontoToken(datos.meta),
-            fechaLimiteAceptacion: aTimestampSegundos(datos.fechaLimiteAceptacion),
-            fechaLimiteFinanciacion: aTimestampSegundos(datos.fechaLimiteFinanciacion),
-            plazoRevision: datos.plazoRevisionSegundos,
-            metadatosURI: enlaceUri,
-            metadatosHash: metadataCongelada.hash
-        };
-        const hitos = hitosState.map((h) => ({
-            entregable: h.entregable.trim(),
-            monto: parsearMontoToken(h.monto),
-            fechaLimite: aTimestampSegundos(h.fechaLimite)
-        }));
-
-        const receiptEl = document.getElementById("publish-receipt");
-        const resultado = await api.crearProyecto(datosProyecto, hitos, {
-            alEnviar: (hash) => {
-                const urlTx = enlaceTransaccion(hash);
-                receiptEl.className = "hf-alert hf-alert-info";
-                receiptEl.hidden = false;
-                receiptEl.innerHTML = `
-                    <strong>Transacción enviada — pendiente de confirmación en blockchain...</strong><br>
-                    Hash de transacción: <span class="hf-mono">${escapeHtml(hash)}</span>
-                    ${urlTx ? `<div class="hf-actions-row" style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver transacción pendiente en Etherscan</a></div>` : ""}
-                `;
-            }
-        });
-        // Copia local del JSON exacto, por su hash, para mostrar descripción y criterios en el detalle.
+    if (metadataCongelada) {
         guardarCopiaMetadatos(metadataCongelada.hash, metadataCongelada.jsonExacto);
-        receiptEl.className = "hf-alert hf-alert-success";
+    }
+    receiptEl.className = "hf-alert hf-alert-success";
+    receiptEl.hidden = false;
+    receiptEl.innerHTML = `
+        <strong>¡Proyecto publicado exitosamente!</strong> (Estado inicial: <em>Esperando verificador</em>)<br>
+        ID asignado: <strong>#${id}</strong><br>
+        Hash de transacción: <span class="hf-mono">${escapeHtml(hash)}</span><br>
+        <div class="hf-actions-row" style="margin-top: 0.75rem;">
+            <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${id}">Ver detalle del proyecto</a>
+            ${enlaceExplorador ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(enlaceExplorador)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : ""}
+        </div>
+    `;
+    document.getElementById("create-project-form").reset();
+    invalidarMetadatos();
+    hitosState = [];
+    renderizarHitos();
+    await sincronizarCuentaUI();
+    btnPublish.disabled = true;
+    btnPublish.textContent = "Proyecto publicado";
+    receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function mostrarEstadoIncierto(txHash) {
+    const receiptEl = document.getElementById("publish-receipt");
+    const btnPublish = document.getElementById("btn-publish");
+    const urlTx = enlaceTransaccion(txHash);
+
+    btnPublish.disabled = true;
+    btnPublish.textContent = "Confirmación pendiente";
+
+    const renderPendiente = (notaExtra = "") => {
+        receiptEl.className = "hf-alert hf-alert-warning";
         receiptEl.hidden = false;
         receiptEl.innerHTML = `
-            <strong>¡Proyecto publicado exitosamente!</strong> (Estado inicial: <em>Esperando verificador</em>)<br>
-            ID asignado: <strong>#${resultado.id}</strong><br>
-            Hash de transacción: <span class="hf-mono">${escapeHtml(resultado.hash)}</span><br>
+            <strong>La transacción fue enviada, pero no se pudo confirmar su estado.</strong>
+            Verifica su estado en la blockchain antes de volver a intentarlo.<br>
+            Hash de transacción: <span class="hf-mono">${escapeHtml(txHash)}</span>
+            ${notaExtra ? `<div style="margin-top: 0.4rem; font-size: 0.88rem;">${escapeHtml(notaExtra)}</div>` : ""}
             <div class="hf-actions-row" style="margin-top: 0.75rem;">
-                <a class="hf-btn hf-btn-primary hf-btn-sm" href="./project-detail.html?id=${resultado.id}">Ver detalle del proyecto</a>
-                ${resultado.enlaceExplorador ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(resultado.enlaceExplorador)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : ""}
+                ${urlTx ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan (Sepolia)</a>` : ""}
+                <button type="button" id="btn-check-pending-tx" class="hf-btn hf-btn-primary hf-btn-sm">Consultar estado de la transacción</button>
             </div>
         `;
-        receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    } catch (err) {
-        document.getElementById("publish-receipt").hidden = true;
-        mostrarErroresUI([err.message || "Error al publicar el proyecto."], {});
-    } finally {
-        btnPublish.disabled = false;
-        btnPublish.innerHTML = textoOriginal;
-    }
+        const btnCheck = document.getElementById("btn-check-pending-tx");
+        if (btnCheck) {
+            btnCheck.addEventListener("click", async () => {
+                btnCheck.disabled = true;
+                btnCheck.textContent = "Consultando...";
+                const check = await controladorPublicacion.consultarEstadoPendiente(
+                    (hash) => api.obtenerEstadoTransaccion(hash)
+                );
+                if (check.estado === "confirmada" && check.proyectoId) {
+                    await mostrarReciboConfirmado(check.proyectoId, check.txHash, enlaceTransaccion(check.txHash));
+                } else if (check.estado === "confirmada_sin_evento") {
+                    renderPendiente(
+                        "La transacción fue confirmada en la blockchain (status 1), pero no se encontró un evento ProyectoCreado válido de HitoFund. " +
+                        "Verifica el resultado en Etherscan; no se permite volver a publicar."
+                    );
+                } else if (check.estado === "revertida") {
+                    receiptEl.hidden = true;
+                    mostrarErroresUI(["La transacción anterior fue revertida en la blockchain. Puedes corregir e intentarlo nuevamente."], {});
+                    btnPublish.disabled = false;
+                    btnPublish.textContent = "Publicar proyecto";
+                } else if (check.error) {
+                    renderPendiente(comoHitoFundError(check.error).mensaje);
+                } else {
+                    const detalle = check.estadoTx === "pendiente"
+                        ? "La transacción sigue pendiente de confirmación en la red."
+                        : "La transacción aún no aparece confirmada en el nodo RPC. Verifica en Etherscan.";
+                    renderPendiente(detalle);
+                }
+            });
+        }
+    };
+
+    renderPendiente();
+    receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function manejarPublicacion(e) {
+    e.preventDefault();
+    const btnPublish = document.getElementById("btn-publish");
+    const textoOriginal = btnPublish.innerHTML;
+    const receiptEl = document.getElementById("publish-receipt");
+
+    await ejecutarFlujoPublicacion({
+        controlador: controladorPublicacion,
+        obtenerCuenta: () => api.obtenerCuenta(),
+        obtenerTiempo: () => ahoraCadena(),
+        onBloqueoInicial: () => {
+            limpiarErroresUI();
+            btnPublish.disabled = true;
+            btnPublish.innerHTML = `<span class="hf-spinner"></span> Validando...`;
+        },
+        validarYConfirmar: async (cuenta, ahora) => {
+            const datos = leerDatosFormulario();
+            const validacion = validarProyectoYHitos(datos, hitosState, cuenta, ahora);
+            const errores = [...validacion.errores];
+            const erroresPorCampo = { ...validacion.erroresPorCampo };
+
+            if (debeInvalidarMetadatosPorCuenta(metadataCongelada, cuenta)) {
+                invalidarMetadatos();
+                errores.push("La cuenta conectada cambió. Regenera los metadatos JSON y su hash SHA-256 con la cuenta actual.");
+            } else if (!metadataCongelada) {
+                errores.push("Debes generar los metadatos JSON y su huella SHA-256 antes de publicar.");
+            }
+
+            const enlaceUri = document.getElementById("metadatosURI").value.trim();
+            const resEnlace = validarEnlaceDrive(enlaceUri);
+            if (!resEnlace.valido) {
+                errores.push(resEnlace.motivo);
+                erroresPorCampo.metadatosURI = resEnlace.motivo;
+            }
+
+            if (errores.length > 0) {
+                return { ok: false, errores, erroresPorCampo };
+            }
+
+            const textoConfirmacion = construirConfirmacionProyecto(
+                datos.titulo,
+                datos.meta,
+                hitosState,
+                metadataCongelada.hash
+            ) + (resEnlace.advertencia ? `\n\nAVISO: ${resEnlace.advertencia}` : "");
+
+            if (!window.confirm(textoConfirmacion)) {
+                return { ok: false, motivo: "cancelado" };
+            }
+
+            btnPublish.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
+            return {
+                ok: true,
+                datosProyecto: {
+                    titulo: datos.titulo.trim(),
+                    categoria: CATEGORIAS[Number(datos.categoria)],
+                    verificador: datos.verificadorDireccion.trim(),
+                    meta: parsearMontoToken(datos.meta),
+                    fechaLimiteAceptacion: aTimestampSegundos(datos.fechaLimiteAceptacion),
+                    fechaLimiteFinanciacion: aTimestampSegundos(datos.fechaLimiteFinanciacion),
+                    plazoRevision: datos.plazoRevisionSegundos,
+                    metadatosURI: enlaceUri,
+                    metadatosHash: metadataCongelada.hash
+                },
+                hitos: hitosState.map((h) => ({
+                    entregable: h.entregable.trim(),
+                    monto: parsearMontoToken(h.monto),
+                    fechaLimite: aTimestampSegundos(h.fechaLimite)
+                }))
+            };
+        },
+        enviarTransaccion: (datosProyecto, hitos, alEnviar) =>
+            api.crearProyecto(datosProyecto, hitos, {
+                alEnviar: (hash) => {
+                    alEnviar(hash);
+                    const urlTx = enlaceTransaccion(hash);
+                    receiptEl.className = "hf-alert hf-alert-info";
+                    receiptEl.hidden = false;
+                    receiptEl.innerHTML = `
+                        <strong>Transacción enviada — pendiente de confirmación en blockchain...</strong><br>
+                        Hash de transacción: <span class="hf-mono">${escapeHtml(hash)}</span>
+                        ${urlTx ? `<div class="hf-actions-row" style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver transacción pendiente en Etherscan</a></div>` : ""}
+                    `;
+                }
+            }),
+        onValidacionFallida: (errores, erroresPorCampo) => {
+            mostrarErroresUI(errores, erroresPorCampo);
+            btnPublish.disabled = false;
+            btnPublish.innerHTML = textoOriginal;
+        },
+        onCanceladoUsuario: () => {
+            btnPublish.disabled = false;
+            btnPublish.innerHTML = textoOriginal;
+        },
+        onConfirmada: async (resPub) => {
+            await mostrarReciboConfirmado(
+                resPub.proyectoId,
+                resPub.txHash,
+                resPub.resultado?.enlaceExplorador || enlaceTransaccion(resPub.txHash)
+            );
+        },
+        onIncierta: (resPub) => {
+            console.error("[HitoFund]", resPub.error);
+            mostrarEstadoIncierto(resPub.txHash);
+        },
+        onErrorReintentable: (resPub) => {
+            console.error("[HitoFund]", resPub.error);
+            receiptEl.hidden = true;
+            mostrarErroresUI([comoHitoFundError(resPub.error).mensaje], {});
+            btnPublish.disabled = false;
+            btnPublish.innerHTML = textoOriginal;
+        }
+    });
 }
 
 async function sincronizarCuentaUI() {
     const cuenta = await api.obtenerCuenta();
     document.getElementById("ejecutorDireccion").value = cuenta || "Sin conectar";
+    if (debeInvalidarMetadatosPorCuenta(metadataCongelada, cuenta)) {
+        invalidarMetadatos();
+    }
 }
 
 async function init() {

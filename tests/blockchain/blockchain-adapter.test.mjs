@@ -447,3 +447,192 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
     const resReemb = await api.retirarReembolso(1);
     assert.equal(resReemb.monto, 500_000000n);
 });
+
+test("AUD-3-02: obtenerEstadoTransaccion en adaptador blockchain distingue pendiente, status 1, status 0, no encontrada, RPC y red", async () => {
+    const prov = crearProveedorMock();
+    let reciboSimulado = null;
+    let txSimulada = null;
+    let errorRpc = null;
+
+    class TxInterface {
+        parseLog(log) { return log._parsed ?? null; }
+    }
+    class TxProvider {
+        async getTransactionReceipt() {
+            if (errorRpc) throw errorRpc;
+            return reciboSimulado;
+        }
+        async getTransaction() {
+            if (errorRpc) throw errorRpc;
+            return txSimulada;
+        }
+    }
+
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: class {}, Interface: TxInterface }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+
+    // Hash vacío o inválido
+    await assert.rejects(() => api.obtenerEstadoTransaccion(""), (e) => e.codigo === "FORMATO_INVALIDO");
+    await assert.rejects(() => api.obtenerEstadoTransaccion("0x123"), (e) => e.codigo === "FORMATO_INVALIDO");
+
+    // Pendiente (sin recibo, tx presente)
+    reciboSimulado = null;
+    txSimulada = { hash: TX_HASH };
+    const rPend = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rPend.estado, "pendiente");
+    assert.equal(rPend.status, null);
+
+    // No encontrada (sin recibo ni tx)
+    txSimulada = null;
+    const rDesc = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rDesc.estado, "desconocida");
+
+    // Confirmada status === 1 con evento ProyectoCreado del contrato HitoFund
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 55,
+        logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ProyectoCreado", args: { id: 12n } } }]
+    };
+    const rOk = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rOk.estado, "confirmada");
+    assert.equal(rOk.status, 1);
+    assert.equal(rOk.idProyecto, 12);
+
+    // Revertida status === 0
+    reciboSimulado = { hash: TX_HASH, status: 0, blockNumber: 56, logs: [] };
+    const rRev = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rRev.estado, "revertida");
+    assert.equal(rRev.status, 0);
+
+    // Error RPC
+    errorRpc = new Error("RPC timeout");
+    await assert.rejects(() => api.obtenerEstadoTransaccion(TX_HASH), /RPC timeout/);
+    errorRpc = null;
+
+    // Red incorrecta
+    prov.chainId = "0x1";
+    await assert.rejects(() => api.obtenerEstadoTransaccion(TX_HASH), (e) => e.codigo === "RED_INCORRECTA");
+});
+
+test("AUD-4-01 / AUD-4-02 / AUD-4-03: obtenerEstadoTransaccion valida emisor de evento, hash de recibo, logs malformados y status 1 sin evento", async () => {
+    const prov = crearProveedorMock();
+    const OTRO_CONTRATO = "0x9999999999999999999999999999999999999999";
+    const OTRO_HASH = "0x" + "dd".repeat(32);
+    let reciboSimulado = null;
+    let contratoHitoFund = CONTRATO_DEMO;
+
+    class TxInterface {
+        parseLog(log) {
+            if (log._debeFallar) throw new Error("Log corrupto");
+            return log._parsed ?? null;
+        }
+    }
+    class TxProvider {
+        async getTransactionReceipt() { return reciboSimulado; }
+        async getTransaction() { return null; }
+    }
+
+    const crearApi = () => crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: class {}, Interface: TxInterface }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: contratoHitoFund, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+
+    const api = crearApi();
+
+    // Prueba 1: Evento ProyectoCreado legítimo del contrato HitoFund configurado (insensible a mayúsculas)
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 100,
+        logs: [{ address: CONTRATO_DEMO.toUpperCase().replace("0X", "0x"), _parsed: { name: "ProyectoCreado", args: { id: 42n } } }]
+    };
+    const rLegit = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rLegit.estado, "confirmada");
+    assert.equal(rLegit.idProyecto, 42);
+
+    // Prueba 2: Evento ProyectoCreado emitido por otro contrato se ignora
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 101,
+        logs: [{ address: OTRO_CONTRATO, _parsed: { name: "ProyectoCreado", args: { id: 999n } } }]
+    };
+    const rAjeno = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rAjeno.estado, "confirmada_sin_evento");
+    assert.equal(rAjeno.status, 1);
+    assert.equal(rAjeno.idProyecto, null);
+
+    // Prueba 3: Recibo status 1 sin evento ProyectoCreado
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 102,
+        logs: [{ address: CONTRATO_DEMO, _parsed: { name: "OtraCosa", args: {} } }]
+    };
+    const rSinEvento = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rSinEvento.estado, "confirmada_sin_evento");
+    assert.equal(rSinEvento.idProyecto, null);
+
+    // Prueba 4: Recibo con hash distinto al consultado
+    reciboSimulado = {
+        hash: OTRO_HASH,
+        status: 1,
+        blockNumber: 103,
+        logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ProyectoCreado", args: { id: 5n } } }]
+    };
+    const rHashDistinto = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rHashDistinto.estado, "desconocida");
+    assert.equal(rHashDistinto.inconsistenciaRecibo, true);
+    assert.equal(rHashDistinto.idProyecto, null);
+
+    // Prueba 5: Recibo sin hash o con hash malformado
+    reciboSimulado = {
+        status: 1,
+        blockNumber: 104,
+        logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ProyectoCreado", args: { id: 6n } } }]
+    };
+    const rSinHash = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rSinHash.estado, "desconocida");
+    assert.equal(rSinHash.inconsistenciaRecibo, true);
+    assert.equal(rSinHash.idProyecto, null);
+
+    reciboSimulado = { hash: "0x1234", status: 1, blockNumber: 104, logs: [] };
+    const rHashMal = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rHashMal.estado, "desconocida");
+    assert.equal(rHashMal.inconsistenciaRecibo, true);
+
+    // Prueba 6: Log malformado o que lanza al decodificar se ignora sin romper la verificación
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 105,
+        logs: [
+            { address: CONTRATO_DEMO, _debeFallar: true },
+            { address: "direccion-invalida", _parsed: { name: "ProyectoCreado", args: { id: 88n } } },
+            { address: CONTRATO_DEMO, _parsed: { name: "ProyectoCreado", args: { id: 15n } } }
+        ]
+    };
+    const rLogMix = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rLogMix.estado, "confirmada");
+    assert.equal(rLogMix.idProyecto, 15);
+
+    // Prueba 7: Dirección de contrato HitoFund no configurada -> no extrae idProyecto
+    contratoHitoFund = "";
+    const apiSinDir = crearApi();
+    reciboSimulado = {
+        hash: TX_HASH,
+        status: 1,
+        blockNumber: 106,
+        logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ProyectoCreado", args: { id: 20n } } }]
+    };
+    const rSinDir = await apiSinDir.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rSinDir.estado, "confirmada_sin_evento");
+    assert.equal(rSinDir.idProyecto, null);
+});

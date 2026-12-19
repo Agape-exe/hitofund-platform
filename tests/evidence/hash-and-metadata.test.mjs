@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+    MAX_TAMANO_EVIDENCIA_BYTES,
+    validarTamanoArchivo,
     calcularHash,
     calcularHashDetallado,
     construirMetadatosProyecto,
@@ -8,6 +10,7 @@ import {
 } from "../../frontend/shared/evidence/hash.js";
 import { parsearMontoToken, formatearMontoToken, sumarMontos } from "../../frontend/shared/evidence/money.js";
 import { esHashBytes32Valido } from "../../frontend/shared/evidence/validation.js";
+import { escapeHtml } from "../../frontend/shared/evidence/html.js";
 
 test("Mismo archivo produce hash SHA-256 idéntico en formato bytes32 (0x + 64 hex)", async () => {
     const contenido = new TextEncoder().encode("Evidencia técnica de prueba HitoFund");
@@ -82,12 +85,37 @@ test("Integridad de metadatos JSON: bytes exactos UTF-8 generan hash reproducibl
     assert.equal(rehash, hash);
 });
 
-test("Aritmética monetaria exacta sin flotantes (6 decimales)", () => {
-    const m1 = parsearMontoToken("800");
-    const m2 = parsearMontoToken("1000.50");
-    const m3 = parsearMontoToken("599.50");
-    assert.equal(sumarMontos([m1, m2, m3]), 2400_000000n);
+test("Aritmética monetaria exacta sin flotantes (6 decimales) y gramática estricta de comas (Obs 1)", () => {
+    const m1 = parsearMontoToken("2400");
+    const m2 = parsearMontoToken("2,400");
+    const m3 = parsearMontoToken("1,250,000.50");
+    const m4 = parsearMontoToken("0.000001");
+    assert.equal(m1, 2400_000000n);
+    assert.equal(m2, 2400_000000n);
+    assert.equal(m3, 1_250_000_500000n);
+    assert.equal(m4, 1n);
+    assert.equal(sumarMontos([m1, parsearMontoToken("1000.50"), parsearMontoToken("599.50")]), 4000_000000n);
     assert.equal(formatearMontoToken(2400_000000n), "2,400 htPEN");
-    assert.throws(() => parsearMontoToken("-10"), /inválido|negativo/i);
-    assert.throws(() => parsearMontoToken("1.1234567"), /más de 6 decimales/);
+
+    for (const invalido of ["1,5", "2,40,0", "1,,000", "abc", "-10", "1.1234567", ""]) {
+        assert.throws(() => parsearMontoToken(invalido), /inválid|obligatorio|decimales|Agrupación/i, `Debió rechazar: ${invalido}`);
+    }
+    assert.throws(() => parsearMontoToken(12.34), /texto o BigInt/i);
+});
+
+test("Límite de tamaño de archivo antes de cargar en memoria (Obs 6B)", async () => {
+    const grandeSimulado = {
+        size: MAX_TAMANO_EVIDENCIA_BYTES + 1,
+        arrayBuffer: async () => { throw new Error("No debió leerse en memoria"); }
+    };
+    const check = validarTamanoArchivo(grandeSimulado);
+    assert.equal(check.valido, false);
+    assert.match(check.motivo, /límite máximo/i);
+    await assert.rejects(() => calcularHash(grandeSimulado), /límite máximo/i);
+});
+
+test("Escape HTML centralizado cubre &, <, >, comillas dobles y simples (Obs 10)", () => {
+    const entrada = `<script>alert('xss' & "test")</script>`;
+    const salida = escapeHtml(entrada);
+    assert.equal(salida, "&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;test&quot;)&lt;/script&gt;");
 });

@@ -6,6 +6,7 @@ import { api } from "../api/index.js";
 import { detectarMetaMask } from "../wallet/billetera.js";
 import { SEPOLIA_CHAIN_PARAMS } from "../../config/contratos.js";
 import { formatearMontoToken } from "../evidence/money.js";
+import { escapeHtml } from "../evidence/html.js";
 
 export function acortarDireccion(dir) {
     if (!dir || dir.length < 10) return dir || "Sin conectar";
@@ -17,14 +18,6 @@ const OPCION_METAMASK = "metamask";
 
 /** Suscripciones de la última cabecera dibujada (se cancelan al volver a dibujarla). */
 let dejarDeEscuchar = [];
-
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
 
 async function textoSaldo(cuenta) {
     if (!cuenta) return formatearMontoToken(0n);
