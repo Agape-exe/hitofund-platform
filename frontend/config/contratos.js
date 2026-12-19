@@ -38,6 +38,7 @@ export const SEPOLIA_CHAIN_PARAMS = Object.freeze({
 
 /** ABI mínimo de HitoFund.sol (Módulo 01) compatible con ethers.js v6. */
 export const ABI_HITOFUND = Object.freeze([
+  'function token() view returns (address)',
   'function totalProyectos() view returns (uint256)',
   'function obtenerProyecto(uint256 id) view returns (tuple(uint256 id, address ejecutor, address verificador, string titulo, uint8 categoria, uint256 meta, uint256 recaudado, uint256 pagado, uint256 fechaLimiteAceptacion, uint256 fechaLimiteFinanciacion, uint256 plazoRevision, string metadatosURI, bytes32 metadatosHash, uint8 estado, uint256 hitoActual, uint256 cantidadHitos, uint256 saldoReembolsable, uint256 totalReembolsado, uint256 creadoEn))',
   'function obtenerHitos(uint256 id) view returns (tuple(string entregable, uint256 monto, uint256 fechaLimite, uint8 estado, string evidenciaURI, bytes32 evidenciaHash, uint256 fechaEnvio, string motivoRechazo, uint256 intentos)[])',
@@ -74,6 +75,8 @@ export const ABI_HITOFUND = Object.freeze([
 
 /** ABI mínimo de HitoFundToken.sol (Módulo 01 / 02) compatible con ethers.js v6. */
 export const ABI_TOKEN = Object.freeze([
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)',
   'function balanceOf(address account) view returns (uint256)',
   'function allowance(address owner, address spender) view returns (uint256)',
   'function approve(address spender, uint256 value) returns (bool)',

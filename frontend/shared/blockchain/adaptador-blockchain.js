@@ -15,6 +15,7 @@
 
 import {
   RED_ESPERADA,
+  TOKEN,
   CATEGORIAS,
   ESTADOS_PROYECTO,
   ESTADOS_HITO,
@@ -54,6 +55,12 @@ export function crearAdaptadorBlockchain(opciones = {}) {
   /** Última cuenta avisada, para no repetir el aviso. @type {string|null|undefined} */
   let ultimaCuenta;
   let suscrito = false;
+  /** @type {WeakMap<object, any>} */
+  const proveedoresBilletera = new WeakMap();
+  /** @type {Map<string, any>} */
+  const proveedoresRpc = new Map();
+  /** @type {WeakMap<object, Map<string, Promise<void>>>} */
+  const verificaciones = new WeakMap();
 
   const desconectadoLocal = () => almacenamiento?.getItem?.(CLAVE_DESCONECTADO) === '1';
 
@@ -160,36 +167,122 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     if (eip1193) {
       const cid = Number(await eip1193.request({ method: 'eth_chainId' }));
       if (cid === RED_ESPERADA.chainId) {
-        return new e.BrowserProvider(eip1193, 'any');
+        return providerBilletera(e.BrowserProvider, eip1193);
       }
       if (!contratos?.rpcLectura) throw errorPropio('RED_INCORRECTA');
     }
     if (!contratos?.rpcLectura) throw errorPropio('SIN_BILLETERA');
-    return new e.JsonRpcProvider(contratos.rpcLectura, RED_ESPERADA.chainId);
+    const rpc = contratos.rpcLectura;
+    if (!proveedoresRpc.has(rpc)) {
+      proveedoresRpc.set(rpc, new e.JsonRpcProvider(rpc, RED_ESPERADA.chainId));
+    }
+    return proveedoresRpc.get(rpc);
   }
 
-  /** @param {'hitoFund'|'token'} cual */
-  async function contratoLectura(cual) {
-    const dir = exigirDireccionContrato(cual);
+  /** @param {any} BrowserProvider @param {object} eip1193 */
+  function providerBilletera(BrowserProvider, eip1193) {
+    if (!proveedoresBilletera.has(eip1193)) {
+      proveedoresBilletera.set(eip1193, new BrowserProvider(eip1193, RED_ESPERADA.chainId));
+    }
+    return proveedoresBilletera.get(eip1193);
+  }
+
+  /**
+   * Comparte la comprobación en curso y conserva únicamente las exitosas.
+   * @param {object} provider @param {string} clave @param {() => Promise<void>} verificar
+   */
+  function validarUnaVez(provider, clave, verificar) {
+    if (!verificaciones.has(provider)) verificaciones.set(provider, new Map());
+    const cache = verificaciones.get(provider);
+    if (!cache.has(clave)) {
+      cache.set(clave, verificar().catch((error) => {
+        cache.delete(clave);
+        throw error;
+      }));
+    }
+    return cache.get(clave);
+  }
+
+  /** @param {string} mensaje @param {unknown} [causa] */
+  function errorConfiguracion(mensaje, causa) {
+    return new HitoFundError({
+      codigo: 'DESCONOCIDO', origen: 'adaptador', mensaje,
+      detalle: causa instanceof Error ? causa.message : undefined, causa,
+    });
+  }
+
+  /** @param {any} provider @param {string} direccion @param {string} nombre */
+  async function exigirCodigo(provider, direccion, nombre) {
+    const codigo = await provider.getCode(direccion);
+    if (typeof codigo !== 'string' || !/^0x(?:[0-9a-fA-F]{2})+$/.test(codigo)) {
+      throw errorConfiguracion(`El contrato ${nombre} (${direccion}) no tiene código en Sepolia.`);
+    }
+  }
+
+  /**
+   * Verifica el token y, cuando corresponde, el HitoFund asociado.
+   * @param {any} provider @param {string} dirToken @param {string|null} [dirHitoFund]
+   */
+  async function validarContratos(provider, dirToken, dirHitoFund = null) {
+    const { Contract } = await ethers();
+    try {
+      await validarUnaVez(provider, `token:${dirToken}`, async () => {
+        const red = await provider.getNetwork();
+        if (Number(red.chainId) !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
+        await exigirCodigo(provider, dirToken, 'token');
+        const token = new Contract(dirToken, ABI_TOKEN, provider);
+        const [decimales, simbolo] = await Promise.all([token.decimals(), token.symbol()]);
+        if (Number(decimales) !== TOKEN.decimales) {
+          throw errorConfiguracion(`El token configurado debe tener ${TOKEN.decimales} decimales.`);
+        }
+        if (simbolo !== TOKEN.simbolo) {
+          throw errorConfiguracion(`El símbolo del token configurado debe ser ${TOKEN.simbolo}.`);
+        }
+      });
+      if (dirHitoFund) {
+        await validarUnaVez(provider, `hitoFund:${dirHitoFund}:${dirToken}`, async () => {
+          await exigirCodigo(provider, dirHitoFund, 'HitoFund');
+          const hitoFund = new Contract(dirHitoFund, ABI_HITOFUND, provider);
+          const tokenVinculado = await hitoFund.token();
+          if (!esDireccionValida(tokenVinculado) || !mismaDireccion(tokenVinculado, dirToken)) {
+            throw errorConfiguracion('HitoFund.token() no coincide con el token configurado en Sepolia.');
+          }
+        });
+      }
+    } catch (error) {
+      if (error instanceof HitoFundError) throw error;
+      throw errorConfiguracion('No se pudo verificar la configuración de contratos en Sepolia.', error);
+    }
+  }
+
+  /** @param {'hitoFund'|'token'} cual @param {boolean} [requiereHitoFund] */
+  async function contratoLectura(cual, requiereHitoFund = cual === 'hitoFund') {
+    const dirHitoFund = requiereHitoFund ? exigirDireccionContrato('hitoFund') : null;
+    const dirToken = exigirDireccionContrato('token');
+    const dir = cual === 'hitoFund' ? dirHitoFund : dirToken;
     const { Contract } = await ethers();
     const abi = cual === 'hitoFund' ? ABI_HITOFUND : ABI_TOKEN;
     const prov = await providerLectura();
+    await validarContratos(prov, dirToken, dirHitoFund);
     return { contract: new Contract(dir, abi, prov), provider: prov };
   }
 
-  /** @param {'hitoFund'|'token'} cual @param {string} [cuentaEsperada] */
-  async function contratoEscritura(cual, cuentaEsperada) {
-    const dir = exigirDireccionContrato(cual);
+  /** @param {'hitoFund'|'token'} cual @param {boolean} [requiereHitoFund] @param {string} [cuentaEsperada] */
+  async function contratoEscritura(cual, requiereHitoFund = cual === 'hitoFund', cuentaEsperada) {
+    const dirHitoFund = requiereHitoFund ? exigirDireccionContrato('hitoFund') : null;
+    const dirToken = exigirDireccionContrato('token');
+    const dir = cual === 'hitoFund' ? dirHitoFund : dirToken;
     const eip1193 = exigirProveedor();
     if (await chainIdActual() !== RED_ESPERADA.chainId) throw errorPropio('RED_INCORRECTA');
     const cuenta = cuentaEsperada ? normalizarDireccion(cuentaEsperada) : await cuentaConectada();
     if (!cuenta) throw errorPropio('BILLETERA_NO_CONECTADA');
+    const { BrowserProvider, Contract } = await ethers();
+    const provider = providerBilletera(BrowserProvider, eip1193);
+    await validarContratos(provider, dirToken, dirHitoFund);
     const activa = await cuentaConectada();
     if (!activa || !mismaDireccion(activa, cuenta)) {
       throw errorPropio('BILLETERA_NO_CONECTADA', 'La cuenta conectada cambió durante la operación.');
     }
-    const { BrowserProvider, Contract } = await ethers();
-    const provider = new BrowserProvider(eip1193, 'any');
     const signer = await provider.getSigner(cuenta);
     const signerAddr = normalizarDireccion(await signer.getAddress());
     if (!mismaDireccion(signerAddr, cuenta)) {
@@ -402,7 +495,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
         const hitoFundDir = exigirDireccionContrato('hitoFund');
         exigirDireccionContrato('token');
         const cuenta = await resolverCuenta(direccion);
-        const { contract } = await contratoLectura('token');
+        const { contract } = await contratoLectura('token', true);
         return BigInt(await contract.allowance(cuenta, hitoFundDir));
       } catch (error) {
         throw traducirError(error);
@@ -412,7 +505,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     async autorizarTokens(monto, opcionesTx) {
       if (typeof monto !== 'bigint') throw errorPropio('FORMATO_INVALIDO', 'monto debe ser bigint');
       const hitoFundDir = exigirDireccionContrato('hitoFund');
-      const { contract } = await contratoEscritura('token');
+      const { contract } = await contratoEscritura('token', true);
       return ejecutarTx(() => contract.approve(hitoFundDir, monto), 'HitoFundToken', opcionesTx);
     },
 
@@ -673,6 +766,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
             const dirHitoFund = esDireccionValida(dirContratoRaw) ? normalizarDireccion(dirContratoRaw) : null;
 
             if (dirHitoFund) {
+              await validarContratos(prov, exigirDireccionContrato('token'), dirHitoFund);
               const iface = new Interface(ABI_HITOFUND);
               for (const log of receipt.logs || []) {
                 if (!log || !esDireccionValida(log.address) || !mismaDireccion(log.address, dirHitoFund)) {
