@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Historial · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+    <style>
+        .hf-tabla-historial td { overflow-wrap: anywhere; }
+        .hf-tabla-historial td[data-titulo="Fecha"] { min-width: 7rem; }
+        .hf-tabla-historial td[data-titulo="Comprobante"] { min-width: 9rem; }
+        /* En pantallas angostas cada decisión se muestra como una ficha, sin desplazamiento lateral. */
+        @media (max-width: 680px) {
+            .hf-tabla-historial thead { display: none; }
+            .hf-tabla-historial,
+            .hf-tabla-historial tbody,
+            .hf-tabla-historial tr,
+            .hf-tabla-historial td { display: block; }
+            .hf-tabla-historial tr { border-bottom: 2px solid var(--border); padding: 0.5rem 0; }
+            .hf-tabla-historial td { border: 0; padding: 0.25rem 0; }
+            .hf-tabla-historial td::before {
+                content: attr(data-titulo);
+                display: block;
+                font-size: 0.75rem;
+                text-transform: uppercase;
+                color: var(--text-soft);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div style="min-width: 0;">
+                <h1 class="hf-page-title">Historial</h1>
+                <p class="hf-page-subtitle" id="historial-identidad" style="word-break: break-word;">
+                    Tus decisiones como verificador.
+                </p>
+            </div>
+        </div>
+
+        <div id="historial-contenido" aria-live="polite">
+            <p class="hf-muted">Cargando el historial…</p>
+        </div>
+    </main>
+
+    <script type="module" src="./js/pagina-historial.js"></script>
+</body>
+</html>

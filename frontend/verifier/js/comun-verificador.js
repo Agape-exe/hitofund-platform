@@ -1,19 +1,20 @@
-/** Cabecera y estados de pantalla compartidos por las dos páginas del verificador. */
+/** Cabecera y estados de pantalla compartidos por las páginas del verificador. */
 
 import { api } from "../../shared/api/index.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import { escapeHtml } from "../../shared/evidence/html.js";
 import { mensajeError } from "../../catalog/js/comun.js";
 
-export function montarCabeceraVerificador({ onCambioCuenta }) {
+export function montarCabeceraVerificador({ onCambioCuenta, paginaActiva = "encargos" }) {
     return renderizarHeader(document.getElementById("hf-header-root"), {
-        paginaActiva: "encargos",
+        paginaActiva,
         onCambioCuenta,
         marca: { texto: "HitoFund · Verificador", href: "./index.html" },
         nav: [
             { clave: "inicio", texto: "Inicio", href: "../index.html" },
             { clave: "catalogo", texto: "Catálogo", href: "../catalog/index.html" },
-            { clave: "encargos", texto: "Mis encargos", href: "./index.html" }
+            { clave: "encargos", texto: "Mis encargos", href: "./index.html" },
+            { clave: "historial", texto: "Historial", href: "./history.html" }
         ]
     });
 }
