@@ -9,7 +9,7 @@ Ejecutadas por el Estudiante 2 en Remix IDE 2.6.21, con Solidity Unit Testing. S
 | `HitoFundFlujo_test.sol` | 11 | 0 | 1.80 s |
 | `HitoFundReembolsos_test.sol` | 8 | 0 | 1.56 s |
 
-Quien las ejecutó indica que fijó OpenZeppelin con `remappings.txt`, sin archivo de configuración. Las capturas no muestran la versión del compilador, el optimizador ni la EVM, así que esos ajustes no quedan registrados para esta ejecución.
+La captura de **Solidity Compiler** muestra `0.8.30+commit.73712a01`, EVM `shanghai`, optimizador activado con 200 ejecuciones, Via IR desactivado y sin archivo de configuración. Quien las ejecutó indica que fijó OpenZeppelin con `remappings.txt`; las capturas no muestran la versión de OpenZeppelin.
 
 ## Archivos
 

@@ -48,7 +48,7 @@ Servidas con un servidor estático de Python (no con Live Server), sin errores e
 | `tests/core/HitoFundFlujo_test.sol` | 11 aprobadas, 0 fallidas (1.80 s), según las capturas de la ejecución del Estudiante 2 en Remix IDE 2.6.21. |
 | `tests/core/HitoFundReembolsos_test.sol` | 8 aprobadas, 0 fallidas (1.56 s), mismas capturas. |
 
-Para `HitoFund`, las capturas no muestran la versión del compilador, el optimizador ni la EVM. Quien ejecutó indica que fijó OpenZeppelin con `remappings.txt`, sin archivo de configuración. No cubren plazos vencidos ni eventos. Los pasos están en [tests/core/README.md](../../tests/core/README.md).
+Para `HitoFund`, la captura del compilador muestra `0.8.30+commit.73712a01`, EVM `shanghai`, optimizador de 200 ejecuciones, Via IR desactivado y sin archivo de configuración. Quien ejecutó indica que fijó OpenZeppelin con `remappings.txt`; las capturas no muestran su versión. Las pruebas no cubren plazos vencidos ni eventos. Los pasos están en [tests/core/README.md](../../tests/core/README.md).
 
 ## 2. Pruebas manuales en Sepolia
 
