@@ -205,7 +205,7 @@ export function construirMetadatosProyecto(params) {
 
 /**
  * Serializa el objeto de metadatos y calcula su hash SHA-256 sobre los bytes UTF-8 exactos.
- * El string `jsonExacto` retornado NO debe modificarse antes de guardarse en Drive.
+ * El string `jsonExacto` retornado NO debe modificarse antes de publicarse.
  *
  * @param {object} metadatosObjeto
  * @returns {Promise<{ jsonExacto: string, hash: string, tamanoBytes: number }>}

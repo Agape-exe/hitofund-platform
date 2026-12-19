@@ -113,7 +113,7 @@ export function guardarCopiaMetadatos(hash, jsonExacto) {
     }
 }
 
-/** SHA-256 del texto, como bytes UTF-8 (los mismos bytes que se descargan y se suben a Drive). */
+/** SHA-256 del texto, como bytes UTF-8 (los mismos bytes que se descargan y se publican en el Gist). */
 function hashDeTexto(texto) {
     return calcularHash(new TextEncoder().encode(texto));
 }

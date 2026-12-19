@@ -213,11 +213,11 @@ async function cargarDetalle() {
 
         <section class="hf-form-section">
             <h2 class="hf-section-title">Información general y metadatos</h2>
-            <p style="margin-top: 0;">${escapeHtml(metadatos?.descripcion || "Sin descripción local (consultar metadatos JSON en Drive).")}</p>
+            <p style="margin-top: 0;">${escapeHtml(metadatos?.descripcion || "Sin descripción local (consultar el JSON de metadatos).")}</p>
             <div class="hf-form-grid" style="font-size: 0.88rem;">
                 <div><strong>Ejecutor / Organización:</strong> ${escapeHtml(metadatos?.ejecutorNombre || "—")} · ${escapeHtml(metadatos?.ejecutorOrganizacion || "—")}</div>
                 <div><strong>Límite aceptación verificador:</strong> ${formatearFecha(p.fechaLimiteAceptacion)}</div>
-                <div><strong>Metadatos Drive:</strong> <a href="${escapeHtml(sanitizarUrlSegura(p.metadatosURI))}" target="_blank" rel="noopener noreferrer">Abrir JSON en Drive</a></div>
+                <div><strong>Metadatos:</strong> <a href="${escapeHtml(sanitizarUrlSegura(p.metadatosURI))}" target="_blank" rel="noopener noreferrer">Abrir JSON</a></div>
                 <div><strong>Hash SHA-256 metadatos:</strong> <span class="hf-mono">${escapeHtml(p.metadatosHash)}</span></div>
             </div>
             <div class="hf-actions-row" style="margin-top: 1rem;">
