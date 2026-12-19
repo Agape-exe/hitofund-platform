@@ -227,5 +227,6 @@ Con un servidor HTTP estático en la raíz y Edge sin MetaMask, se importó `cre
 - Contratos publicados y comparados con las copias previas; coinciden al ignorar los finales de línea.
 - Capturas del Estudiante 2: 12 pruebas de token aprobadas, 0 fallidas (0,56 s) y HitoFund compilado con Solidity 0.8.30 y optimizador de 200 runs.
 - Nueva captura de Remix aportada tras el cambio de nombre: 12 pruebas aprobadas, 0 fallidas (0,45 s).
-- Pendientes: recorrer el flujo con MetaMask, comprobar eventos con datos reales, el segundo faucet después de las 24 horas y sus límites, conservar el input JSON de compilación y los ABI completos.
+- El 19/12/2026 se recorrieron los flujos de ejecución completa y cancelación con reembolso usando MetaMask. Se contrastaron los eventos y recibos reales de ambos proyectos. Véase el [registro de pruebas reales](02-pruebas-sepolia.md).
+- Pendientes: vencimientos de plazos, rechazo del encargo, segundo faucet después de las 24 horas y sus límites, conservar el input JSON de compilación y los ABI completos.
 - Acordar con el equipo las reglas de cancelación y los vencimientos de revisión. La [guía de prueba manual](02-blockchain.md#11-prueba-manual-en-sepolia-con-metamask) describe las pantallas disponibles.

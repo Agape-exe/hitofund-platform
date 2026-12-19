@@ -410,7 +410,7 @@ El detalle está en la sección 9 de `docs/modules/04-executor.md`.
 
 Usar únicamente datos ficticios en los metadatos. Las evidencias de los hitos siguen publicándose en Google Drive.
 
-La lectura de los metadatos desde un Gist real y la coincidencia de su SHA-256 **están pendientes de comprobación**. Las pruebas anteriores de Drive del 16/12/2026, con un identificador inexistente, devolvieron HTML del visor o bloqueos por CORS. No se probó un archivo público real de Drive.
+La lectura de los criterios desde un Gist real se observó en la prueba manual del 19/12/2026. La comprobación independiente del SHA-256 de los metadatos sigue pendiente. Las pruebas anteriores de Drive del 16/12/2026, con un identificador inexistente, devolvieron HTML del visor o bloqueos por CORS. No se probó un archivo público real de Drive en aquellas consultas. Véase el [registro de pruebas reales](02-pruebas-sepolia.md).
 
 **Pendientes del equipo:**
 1. **Lectura de metadatos en la interfaz.** El Estudiante 5 también la necesitará; hoy vive en el módulo 04.
@@ -439,7 +439,7 @@ Opcionalmente, crear un segundo proyecto para probar cancelaciones y reembolsos:
 
 **Acciones sin pantalla propia:** el faucet de SepoliaETH es externo; el faucet htPEN solo tiene botón en el formulario de aporte. El saldo htPEN se muestra también en la cabecera de la aplicación y en Mis aportes. `frontend/wallet/index.html` muestra ETH y red. El `mint` administrativo y la gestión de propiedad del token carecen de controles en el frontend. El verificador puede cancelar por vencimiento según el contrato, pero su pantalla de revisión solo informa de esa posibilidad y carece de botón para cancelar.
 
-Al terminar, devolver `frontend/config/modo.js` a `export const MODO = 'mock';`. Esta guía queda pendiente de ejecutar con cuentas reales de prueba.
+Al terminar, devolver `frontend/config/modo.js` a `export const MODO = 'mock';`. El 19/12/2026 se ejecutaron con MetaMask los flujos de financiación, rechazo y reenvío de evidencia, aprobación de hitos, finalización, cancelación por el ejecutor y reembolso. Los resultados y la cobertura pendiente se documentan en el [registro de pruebas reales](02-pruebas-sepolia.md).
 
 ---
 
