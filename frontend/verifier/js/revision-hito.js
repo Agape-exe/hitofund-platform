@@ -9,12 +9,14 @@ import { cargarMetadatos, obtenerProyectoConHitos } from "../../executor/js/inte
 import { formatearFecha, formatearMontoToken, mensajeError, textoPlazo, urlSegura } from "../../catalog/js/comun.js";
 import {
     aprobarRevision,
+    cancelarPorVencimiento,
     comprobarIntegridad,
     criterioVerificado,
     estadoRevision,
     faltaParaAprobar,
     instantanea,
     motivoValido,
+    puedeCancelarPorVencimiento,
     rechazarRevision
 } from "./revision.js";
 import { montarCabeceraVerificador, pintarEstado, revisarAcceso } from "./comun-verificador.js";
@@ -42,6 +44,10 @@ let pendiente = null;
 let resultado = null;
 let lectura = 0;
 let seleccion = 0;
+/** Cancelación por vencimiento en pantalla: { cuenta, proyecto }, o null si no corresponde. */
+let cancelable = null;
+/** Cuenta que pulsó "Cancelar proyecto" y todavía no confirma. */
+let confirmaCancelar = null;
 
 function pintarResultado(cuenta) {
     const r = resultado?.cuenta === cuenta ? resultado : null;
@@ -148,6 +154,47 @@ function requisitoPendiente() {
     });
 }
 
+function textoTransaccion() {
+    return !pendiente ? "" : `
+        <div class="hf-alert hf-alert-info" style="margin: 0.75rem 0 0;">${pendiente.hash
+            ? `Transacción enviada, esperando confirmación: <span class="hf-mono">${escapeHtml(pendiente.hash)}</span>`
+            : "Confirma la operación en tu billetera…"}</div>`;
+}
+
+/** Botón de cancelar y su confirmación, en la caja #revision-cancelacion (si corresponde). */
+function pintarCancelacion() {
+    const caja = document.getElementById("revision-cancelacion");
+    if (!caja || !cancelable) return;
+    const { cuenta, proyecto: p } = cancelable;
+    caja.innerHTML = confirmaCancelar === cuenta && !pendiente
+        ? `
+            <div class="hf-alert hf-alert-info" style="margin: 0.75rem 0 0;">
+                <strong>¿Confirmas?</strong> El proyecto se cancelará y los aportantes podrán retirar el saldo no
+                pagado (<strong>${formatearMontoToken(p.recaudado - p.pagado)}</strong>). No se puede deshacer.
+                <div class="hf-inline-actions" style="margin-top: 0.6rem;">
+                    <button type="button" class="hf-btn hf-btn-danger" data-confirmar-cancelacion>Sí, cancelar el proyecto</button>
+                    <button type="button" class="hf-btn hf-btn-secondary" data-volver-cancelacion>Volver</button>
+                </div>
+            </div>`
+        : `
+            <div class="hf-inline-actions" style="margin-top: 0.75rem; justify-content: center;">
+                <button type="button" class="hf-btn hf-btn-danger" data-cancelar ${pendiente ? "disabled" : ""}>Cancelar proyecto</button>
+            </div>
+            ${textoTransaccion()}`;
+
+    caja.querySelector("[data-cancelar]")?.addEventListener("click", () => {
+        confirmaCancelar = cuenta;
+        resultado = null;
+        pintarResultado(cuenta);
+        pintarCancelacion();
+    });
+    caja.querySelector("[data-volver-cancelacion]")?.addEventListener("click", () => {
+        confirmaCancelar = null;
+        pintarCancelacion();
+    });
+    caja.querySelector("[data-confirmar-cancelacion]")?.addEventListener("click", cancelar);
+}
+
 function cuerpoDecision() {
     if (entrega.caso === "vencida") {
         return `
@@ -155,7 +202,8 @@ function cuerpoDecision() {
                 <strong>El plazo de revisión venció</strong> (${escapeHtml(formatearFecha(entrega.limite))}).
                 El contrato ya no permite aprobar ni rechazar esta entrega. Con la revisión vencida, el ejecutor,
                 el verificador o un aportante pueden cancelar el proyecto para que se reembolse el saldo no pagado.
-            </div>`;
+            </div>
+            <div id="revision-cancelacion"></div>`;
     }
     const bloqueado = pendiente ? "disabled" : "";
     const falta = requisitoPendiente();
@@ -188,11 +236,6 @@ function cuerpoDecision() {
             </div>
             ${falta ? `<p class="hf-help" style="margin-bottom: 0;">${escapeHtml(falta.mensaje)}</p>` : ""}`;
 
-    const estadoTx = !pendiente ? "" : `
-        <div class="hf-alert hf-alert-info" style="margin: 0.75rem 0 0;">${pendiente.hash
-            ? `Transacción enviada, esperando confirmación: <span class="hf-mono">${escapeHtml(pendiente.hash)}</span>`
-            : "Confirma la operación en tu billetera…"}</div>`;
-
     return `
         ${casillas}
         ${aprobar}
@@ -204,13 +247,14 @@ function cuerpoDecision() {
             <p class="hf-help">Puedes rechazar aunque el archivo no coincida o no se pueda descargar.</p>
             <button type="button" class="hf-btn hf-btn-danger" data-rechazar ${bloqueado}>Rechazar hito</button>
         </div>
-        ${estadoTx}`;
+        ${textoTransaccion()}`;
 }
 
 function pintarDecision() {
     const caja = document.getElementById("revision-decision");
     if (!caja || !entrega) return;
     caja.innerHTML = cuerpoDecision();
+    pintarCancelacion();
 
     caja.querySelectorAll("[data-casilla]").forEach((casilla) => {
         casilla.addEventListener("change", () => {
@@ -301,10 +345,14 @@ async function dibujar() {
         return;
     }
 
-    let p, ahora, metadatos;
+    let p, ahora, metadatos, puedeCancelar;
     try {
         p = await obtenerProyectoConHitos(idProyecto);
-        [ahora, metadatos] = await Promise.all([api.obtenerTiempo(), cargarMetadatos(p)]);
+        [ahora, metadatos, puedeCancelar] = await Promise.all([
+            api.obtenerTiempo(),
+            cargarMetadatos(p),
+            puedeCancelarPorVencimiento(api, p, acceso.cuenta)
+        ]);
     } catch (error) {
         if (turno !== lectura) return;
         if (comoHitoFundError(error).codigo === "PROYECTO_INEXISTENTE") {
@@ -321,6 +369,8 @@ async function dibujar() {
     document.title = `Revisar hito · ${p.titulo} · HitoFund`;
     elTitulo.textContent = p.titulo;
     elSubtitulo.textContent = `Revisión de evidencias · ID #${p.id}`;
+    cancelable = puedeCancelar ? { cuenta: acceso.cuenta, proyecto: p } : null;
+    if (!puedeCancelar) confirmaCancelar = null;
 
     if (revision.caso === "no-designado" || revision.caso === "sin-revision") {
         entrega = null;
@@ -330,14 +380,24 @@ async function dibujar() {
             return;
         }
         const rechazado = p.estado === "EnEjecucion" && revision.hito?.estado === "Rechazado";
+        const observacion = rechazado
+            ? `<p class="hf-small" style="word-break: break-word;"><strong>Observación registrada:</strong> ${escapeHtml(revision.hito.motivoRechazo)}</p>`
+            : "";
+        if (cancelable) {
+            pintarAviso(
+                `Venció el plazo del hito ${revision.indice + 1}`,
+                `El ejecutor no tiene una entrega presentada y la fecha límite (${formatearFecha(revision.hito.fechaLimite)}) ya pasó. Puedes cancelar el proyecto para que se reembolse el saldo no pagado.`,
+                `${observacion}<div id="revision-cancelacion"></div>`
+            );
+            pintarCancelacion();
+            return;
+        }
         pintarAviso(
             "No hay un hito en revisión",
             rechazado
                 ? `El hito ${revision.indice + 1} fue rechazado y espera que el ejecutor presente una nueva evidencia.`
                 : "No hay ninguna entrega esperando tu decisión en este proyecto.",
-            rechazado
-                ? `<p class="hf-small" style="word-break: break-word;"><strong>Observación registrada:</strong> ${escapeHtml(revision.hito.motivoRechazo)}</p>`
-                : ""
+            observacion
         );
         return;
     }
@@ -398,6 +458,16 @@ function resultadoExito(accion, tx, decidida) {
     };
 }
 
+function resultadoError(cuenta, error) {
+    const codigo = comoHitoFundError(error).codigo;
+    const aviso = codigo === "FIRMA_RECHAZADA" || codigo === "DATOS_CAMBIARON";
+    return {
+        cuenta,
+        tipo: aviso ? "warning" : "danger",
+        texto: codigo === "FIRMA_RECHAZADA" ? `${mensajeError(error)} No se envió nada.` : mensajeError(error)
+    };
+}
+
 async function enviar(accion) {
     if (pendiente || !entrega) return;
     const decidida = entrega;
@@ -424,13 +494,39 @@ async function enviar(accion) {
             : await rechazarRevision(api, { id: idProyecto, vista, motivo }, opciones);
         resultado = { cuenta, tipo: "success", ...resultadoExito(accion, tx, decidida) };
     } catch (error) {
-        const codigo = comoHitoFundError(error).codigo;
-        const aviso = codigo === "FIRMA_RECHAZADA" || codigo === "DATOS_CAMBIARON";
+        resultado = resultadoError(cuenta, error);
+    } finally {
+        pendiente = null;
+    }
+    await dibujar();
+    elResultado.scrollIntoView({ block: "nearest" });
+}
+
+async function cancelar() {
+    if (pendiente || !cancelable) return;
+    const { cuenta, proyecto: p } = cancelable;
+    pendiente = { hash: null };
+    confirmaCancelar = null;
+    resultado = null;
+    pintarResultado(cuenta);
+    pintarCancelacion();
+
+    try {
+        const tx = await cancelarPorVencimiento(api, idProyecto, {
+            alEnviar: (hash) => {
+                pendiente = { hash };
+                pintarCancelacion();
+            }
+        });
         resultado = {
             cuenta,
-            tipo: aviso ? "warning" : "danger",
-            texto: codigo === "FIRMA_RECHAZADA" ? `${mensajeError(error)} No se envió nada.` : mensajeError(error)
+            tipo: "success",
+            texto: "Cancelaste el proyecto.",
+            detalle: `Los aportantes ya pueden retirar el saldo no pagado (${formatearMontoToken(p.recaudado - p.pagado)}).`,
+            tx
         };
+    } catch (error) {
+        resultado = resultadoError(cuenta, error);
     } finally {
         pendiente = null;
     }

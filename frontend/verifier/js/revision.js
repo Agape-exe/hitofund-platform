@@ -91,6 +91,34 @@ export function faltaParaAprobar({ hashArchivo, hashRegistrado, revisoCriterio, 
 }
 
 /**
+ * ¿La cuenta, como verificador designado, puede cancelar el proyecto por vencimiento?
+ * El contrato lo permite en ejecución si venció el plazo del hito actual o de su revisión.
+ * @param {import("../../shared/api/interfaz.js").HitoFundApi} api
+ * @param {{ id: number, estado: string, verificador: string }} proyecto
+ * @param {string|null} cuenta
+ */
+export async function puedeCancelarPorVencimiento(api, proyecto, cuenta) {
+    if (proyecto.estado !== "EnEjecucion" || !mismaDireccion(cuenta, proyecto.verificador)) return false;
+    return api.hayVencimiento(proyecto.id);
+}
+
+/**
+ * Cancela el proyecto por vencimiento; los aportantes podrán retirar el saldo no pagado.
+ * Vuelve a comprobarlo todo antes de firmar, porque la pantalla puede estar desactualizada.
+ * @param {import("../../shared/api/interfaz.js").HitoFundApi} api
+ * @param {number} id
+ * @param {{ alEnviar?: (hash: string) => void }} [opciones]
+ */
+export async function cancelarPorVencimiento(api, id, opciones) {
+    const [proyecto, cuenta] = await Promise.all([api.obtenerProyecto(id), api.obtenerCuenta()]);
+    if (!cuenta) throw errorPropio("BILLETERA_NO_CONECTADA");
+    if (!mismaDireccion(cuenta, proyecto.verificador)) throw errorContrato("SOLO_VERIFICADOR");
+    if (proyecto.estado !== "EnEjecucion") throw errorContrato("NO_CANCELABLE");
+    if (!await api.hayVencimiento(id)) throw errorContrato("SIN_CAUSAL_CANCELACION");
+    return api.cancelar(id, opciones);
+}
+
+/**
  * Vuelve a leer el proyecto y el hito justo antes de firmar (la pantalla puede estar
  * desactualizada) y lanza si ya no se puede decidir sobre la entrega mostrada.
  */
