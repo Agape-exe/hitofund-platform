@@ -11,6 +11,7 @@ import {
 } from "../../frontend/shared/evidence/validation.js";
 import { comoHitoFundError } from "../../frontend/shared/api/errores.js";
 import { errorDeBilletera } from "../../frontend/shared/wallet/billetera.js";
+import { crearControladorPublicacion } from "../../frontend/executor/js/estado-publicacion.js";
 import { parsearMontoToken } from "../../frontend/shared/evidence/money.js";
 // Interfaz común (Módulo 02). Las pruebas importan los adaptadores directamente, igual que
 // tests/blockchain/, para usar una simulación en memoria con el reloj fijo (sin localStorage).
@@ -298,4 +299,93 @@ test("Obs 7 y 8: categorías fuera de rango y límites máximos de fechas y plaz
     const rFecha = validarProyectoYHitos(dFechaLejana, hLejanos, EJECUTOR, AHORA);
     assert.equal(rFecha.valido, false);
     assert.ok(rFecha.erroresPorCampo.hito_2_fecha);
+});
+
+test("NEW-03: validarEnlaceDrive rechaza credenciales embebidas, HTTP y dominios falsos", () => {
+    assert.equal(validarEnlaceDrive("https://drive.google.com/file/d/123/view").esDrive, true);
+    assert.equal(validarEnlaceDrive("https://docs.google.com/document/d/123/edit").esDrive, true);
+    assert.equal(validarEnlaceDrive("http://drive.google.com/file/d/123/view").valido, false);
+    assert.equal(validarEnlaceDrive("https://user:pass@drive.google.com/file/d/123/view").valido, false);
+    assert.equal(validarEnlaceDrive("https://user@drive.google.com/file/d/123/view").valido, false);
+
+    const subFalso = validarEnlaceDrive("https://drive.google.com.ejemplo.com/file/d/123/view");
+    assert.equal(subFalso.esDrive, false);
+    assert.ok(subFalso.advertencia);
+
+    const fakePrefix = validarEnlaceDrive("https://fakedrive.google.com/file/d/123/view");
+    assert.equal(fakePrefix.esDrive, false);
+    assert.ok(fakePrefix.advertencia);
+});
+
+test("NEW-01: máquina de estados de publicación ante rechazo, timeout RPC, status 0, status 1, doble clic y consulta de hash", async () => {
+    const HASH_TX = "0x" + "de".repeat(32);
+
+    // 1. Rechazo de firma / error antes de emitir -> permite reintentar
+    const c1 = crearControladorPublicacion();
+    const rRechazo = await c1.publicar(async () => {
+        throw Object.assign(new Error("user rejected"), { codigo: "FIRMA_RECHAZADA" });
+    });
+    assert.equal(rRechazo.estado, "inicial");
+    assert.equal(rRechazo.puedeReintentar, true);
+    assert.equal(c1.puedeEnviar(), true);
+
+    // 2. Transacción emitida y tx.wait() produce timeout / desconexión RPC -> conserva hash y bloquea nuevo envío
+    const c2 = crearControladorPublicacion();
+    let enviosC2 = 0;
+    const rTimeout = await c2.publicar(async (alEnviar) => {
+        enviosC2 += 1;
+        alEnviar(HASH_TX);
+        alEnviar(HASH_TX); // idempotente
+        throw new Error("RPC timeout while waiting for receipt");
+    });
+    assert.equal(rTimeout.estado, "incierta");
+    assert.equal(rTimeout.txHash, HASH_TX);
+    assert.equal(rTimeout.puedeReintentar, false);
+    assert.equal(c2.puedeEnviar(), false);
+
+    // Segundo clic durante estado incierto no genera otra transacción
+    const rBloqueado = await c2.publicar(async () => { enviosC2 += 1; return { id: 99 }; });
+    assert.equal(rBloqueado.bloqueado, true);
+    assert.equal(enviosC2, 1);
+    assert.equal(c2.obtenerEstado().txHash, HASH_TX);
+
+    // Consulta posterior del hash en historial sin provocar nueva publicación
+    const checkPendiente = await c2.consultarEstadoPendiente(async () => []);
+    assert.equal(checkPendiente.encontrado, false);
+    assert.equal(c2.puedeEnviar(), false);
+
+    const checkConfirmado = await c2.consultarEstadoPendiente(async () => [
+        { nombre: "ProyectoCreado", hashTx: HASH_TX, idProyecto: 7 }
+    ]);
+    assert.equal(checkConfirmado.encontrado, true);
+    assert.equal(checkConfirmado.estado, "confirmada");
+    assert.equal(checkConfirmado.proyectoId, 7);
+    assert.equal(enviosC2, 1);
+
+    // 3. Transacción confirmada con status 0 / reversión de contrato -> permite reintento seguro
+    const c3 = crearControladorPublicacion();
+    const rStatus0 = await c3.publicar(async (alEnviar) => {
+        alEnviar(HASH_TX);
+        throw { origen: "contrato", codigo: "ESTADO_NO_PERMITIDO", mensaje: "Acción no permitida" };
+    });
+    assert.equal(rStatus0.estado, "revertida");
+    assert.equal(rStatus0.puedeReintentar, true);
+    assert.equal(c3.puedeEnviar(), true);
+
+    // 4. Doble clic simultáneo y confirmación exitosa con status 1
+    const c4 = crearControladorPublicacion();
+    let enviosC4 = 0;
+    const promesa1 = c4.publicar(async (alEnviar) => {
+        enviosC4 += 1;
+        alEnviar(HASH_TX);
+        await new Promise((r) => setTimeout(r, 15));
+        return { id: 10, hash: HASH_TX };
+    });
+    const promesa2 = c4.publicar(async () => { enviosC4 += 1; return { id: 11 }; });
+    const [res1, res2] = await Promise.all([promesa1, promesa2]);
+    assert.equal(res1.estado, "confirmada");
+    assert.equal(res1.proyectoId, 10);
+    assert.equal(res2.bloqueado, true);
+    assert.equal(enviosC4, 1);
+    assert.equal(c4.puedeEnviar(), false);
 });

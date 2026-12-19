@@ -63,8 +63,9 @@ async function cargarDetalle() {
     try {
         p = await obtenerProyectoConHitos(Number(idParam));
     } catch (err) {
+        console.error("[HitoFund]", err);
         document.getElementById("detail-title").textContent = "Proyecto no encontrado";
-        mostrarAlerta("danger", escapeHtml(err.message));
+        mostrarAlerta("danger", escapeHtml(comoHitoFundError(err).mensaje));
         contentEl.innerHTML = "";
         return;
     }
@@ -80,7 +81,8 @@ async function cargarDetalle() {
     try {
         transacciones = await obtenerTransacciones(p.id);
     } catch (err) {
-        errorHistorial = err.message;
+        console.error("[HitoFund]", err);
+        errorHistorial = comoHitoFundError(err).mensaje;
     }
 
     document.getElementById("detail-title").textContent = `#${p.id} · ${p.titulo}`;
@@ -293,7 +295,8 @@ async function refrescar() {
     try {
         await cargarDetalle();
     } catch (err) {
-        mostrarAlerta("danger", escapeHtml(err.message));
+        console.error("[HitoFund]", err);
+        mostrarAlerta("danger", escapeHtml(comoHitoFundError(err).mensaje));
     }
 }
 

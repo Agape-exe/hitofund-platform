@@ -56,6 +56,9 @@ export function validarEnlaceDrive(enlace) {
     }
     try {
         const url = new URL(limpio);
+        if (url.username || url.password) {
+            return { valido: false, esDrive: false, motivo: "El enlace no debe incluir credenciales embebidas." };
+        }
         if (url.protocol !== "https:") {
             return { valido: false, esDrive: false, motivo: "El enlace debe utilizar protocolo seguro https://." };
         }

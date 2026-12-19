@@ -43,7 +43,8 @@ async function cargarContexto() {
     try {
         proyectoActual = await obtenerProyectoConHitos(id);
     } catch (err) {
-        setBanner("danger", escapeHtml(err.message));
+        console.error("[HitoFund]", err);
+        setBanner("danger", escapeHtml(comoHitoFundError(err).mensaje));
         formEl.hidden = true;
         return;
     }

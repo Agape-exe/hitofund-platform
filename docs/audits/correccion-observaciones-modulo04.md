@@ -57,12 +57,30 @@ Se atendieron las **12 observaciones técnicas** (`1` a `11`, incluyendo `6B`) d
 ## 4. Pruebas ejecutadas y compatibilidad
 
 - **Comando:** `node --test tests/evidence/hash-and-metadata.test.mjs tests/executor/executor-flow.test.mjs tests/blockchain/blockchain-adapter.test.mjs`
-- **Resultado:** **30/30 aprobadas** (`pass 30, fail 0`).
+- **Resultado:** **32/32 aprobadas** (`pass 32, fail 0`, `skipped 0`).
 - **Compatibilidad:** `MODO = 'mock'` intacto, adaptador Mock operativo, adaptador Blockchain con `tx.wait()` sin cambios de ABI ni direcciones inventadas, módulos 01/02/03/05 sin alteraciones.
-- **Riesgo residual:** Las transacciones reales en **Ethereum Sepolia** siguen pendientes de despliegue oficial de contratos en `frontend/config/contratos.js`.
+- **Riesgo residual:** Las transacciones reales en **Ethereum Sepolia** siguen pendientes de despliegue oficial de contratos en `frontend/config/contratos.js` (no se ejecutaron transacciones reales en Sepolia durante esta corrección).
 
 ---
 
-## 5. Dictamen
+## 5. Addendum — Corrección de Hallazgos `NEW-01`, `NEW-02` y `NEW-03` (Segunda Auditoría PR #8)
 
-**APROBADO** — Todas las observaciones 1–11 del Módulo 04 fueron corregidas, probadas (`30/30`) y verificadas sobre `fix/04-executor-review`.
+### NEW-01 — Máquina de estados de publicación (`frontend/executor/js/estado-publicacion.js` + `create-project.js`)
+- **Problema:** Si `alEnviar(txHash)` emitía la transacción y `tx.wait()` fallaba por timeout/RPC, `finally` reactivaba `btnPublish` permitiendo duplicados.
+- **Solución:** Se implementó `crearControladorPublicacion()` con 4 estados explícitos:
+  1. **ESTADO A (error previo al envío / rechazo de firma sin `txHash`):** vuelve a `'inicial'` y habilita el reintento.
+  2. **ESTADO B (transacción emitida, confirmación incierta por timeout/RPC):** pasa a `'incierta'`, conserva `txHash`, mantiene bloqueado el botón (`"Confirmación pendiente"`), muestra advertencia con enlace a Etherscan Sepolia y botón de consulta de solo lectura `consultarEstadoPendiente()` (vía `api.obtenerHistorial`) sin reenviar transacciones.
+  3. **ESTADO C (confirmada `status === 1`):** pasa a `'confirmada'`, muestra recibo con enlace al detalle, limpia el formulario y bloquea nuevos envíos.
+  4. **ESTADO D (reversión definitiva `status === 0` / `origen === 'contrato'`):** limpia el intento fallido y permite reintentar de forma segura.
+
+### NEW-02 — Normalización de errores en lecturas (`evidence.js`, `project-detail.js`)
+- Se reemplazó `err.message` por `comoHitoFundError(err).mensaje` (conservando `console.error("[HitoFund]", err)`) en los 4 bloques `catch` identificados: `evidence.js` (`cargarContexto`) y `project-detail.js` (`cargarDetalle`, historial y `refrescar`).
+
+### NEW-03 — Rechazo de credenciales embebidas en URL (`validation.js`)
+- `validarEnlaceDrive()` utiliza `new URL(limpio)` y rechaza cualquier enlace con `url.username || url.password` no vacíos, manteniendo HTTPS obligatorio, hosts exactos (`drive.google.com`, `docs.google.com`) y advertencia para enlaces HTTPS externos.
+
+---
+
+## 6. Dictamen
+
+**APROBADO** — Las observaciones 1–11 y los hallazgos `NEW-01`, `NEW-02` y `NEW-03` quedaron resueltos, cubiertos por **32/32 pruebas automatizadas** y listos en `fix/04-executor-review` (PR #8).
