@@ -96,7 +96,7 @@ enlace registrado.
 
 **Cualquiera que tenga el enlace puede leer el Gist**, aunque no esté listado. Usar solo datos ficticios.
 
-La lectura desde un Gist real y la coincidencia de su SHA-256 siguen **pendientes de comprobación**.
+En la prueba manual del 19/12/2026 se observó la lectura de criterios desde un Gist real y la coincidencia del hash de evidencia en la interfaz. La comprobación independiente del SHA-256 de los metadatos sigue pendiente. Véase el [registro de pruebas reales](02-pruebas-sepolia.md).
 
 ## Cómo probarlo
 
