@@ -423,16 +423,22 @@ test("Montos: textos raros del formulario se rechazan o se interpretan sin error
     assert.equal(intentarParsearMontoToken("123456789012345678"), 123456789012345678_000000n);
 });
 
-test("La coma decimal no se acepta: 'parsearMontoToken' leería 1,5 como 15 (diez veces más)", () => {
-    // Comportamiento de la utilidad compartida (módulo 4). Se deja documentado para que nadie lo olvide.
-    assert.equal(intentarParsearMontoToken("1,5"), M("15"));
-    const proyecto = { estado: "Financiando", meta: M("100"), recaudado: 0n, fechaLimiteFinanciacion: AHORA + DIA };
-    const base = { proyecto, cuenta: CUENTAS.financiadorA, rol: "visitante", saldo: M("50"), ahora: AHORA };
+test("La utilidad rechaza la coma decimal y el formulario de aporte rechaza cualquier coma", () => {
+    assert.throws(() => M("1,5"), /Agrupación de miles inválida/);
+    assert.equal(intentarParsearMontoToken("1,5"), null);
+    assert.equal(intentarParsearMontoToken("1,000"), 1_000_000_000n);
+    // La meta y el saldo permiten aportar 1000: el rechazo de "1,000" debe ser por su formato.
+    const proyecto = { estado: "Financiando", meta: M("2000"), recaudado: 0n, fechaLimiteFinanciacion: AHORA + DIA };
+    const base = { proyecto, cuenta: CUENTAS.financiadorA, rol: "visitante", saldo: M("1500"), ahora: AHORA };
     for (const texto of ["1,5", "1,000", "1 5", "5 ", " 5,0"]) {
         const monto = intentarParsearMontoToken(texto);
         const problema = validarAporte({ ...base, monto, texto });
         if (texto.trim() === "5") assert.equal(problema, null);
         else assert.match(problema, /Monto inválido/, `"${texto}"`);
+    }
+    for (const texto of ["1.5", "1000"]) {
+        const monto = intentarParsearMontoToken(texto);
+        assert.equal(validarAporte({ ...base, monto, texto }), null, `"${texto}"`);
     }
 });
 
