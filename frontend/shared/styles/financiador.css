@@ -1,0 +1,67 @@
+/* HitoFund · estilos propios del Módulo 03 (inicio, catálogo y financiador).
+   Se carga DESPUÉS de hitofund.css y solo usa sus variables (--primary, --border, ...). */
+
+/* ---- Inicio ---- */
+.hf-hero {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 60%, #1e3a8a 100%);
+    color: #fff;
+    border-radius: var(--radius);
+    padding: 2.5rem 2rem;
+    margin-bottom: 1.5rem;
+    box-shadow: var(--shadow-md);
+}
+.hf-hero h1 { margin: 0 0 0.5rem; font-size: 2rem; line-height: 1.2; }
+.hf-hero p { margin: 0 0 1.25rem; max-width: 46rem; color: #cbd5e1; font-size: 1.05rem; }
+.hf-hero .hf-actions-row { gap: 0.75rem; }
+.hf-hero .hf-btn-secondary { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.45); }
+.hf-hero .hf-btn-secondary:hover { background: rgba(255, 255, 255, 0.12); }
+
+.hf-feature-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.hf-feature h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.hf-feature p { margin: 0 0 0.9rem; color: var(--text-muted); font-size: 0.92rem; }
+.hf-feature .hf-btn[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+
+.hf-steps { margin: 0; padding-left: 1.25rem; color: var(--text-muted); }
+.hf-steps li { margin-bottom: 0.35rem; }
+
+/* ---- Catálogo ---- */
+.hf-filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.85rem; align-items: end; }
+.hf-result-count { color: var(--text-soft); font-size: 0.88rem; margin: 0 0 0.75rem; }
+.hf-card-link { color: inherit; text-decoration: none; }
+.hf-card-link:hover .hf-project-title { color: var(--primary); }
+
+/* ---- Detalle ---- */
+.hf-detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 860px) { .hf-detail-grid { grid-template-columns: 1fr; } }
+.hf-stack { display: flex; flex-direction: column; gap: 1rem; }
+.hf-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0; font-size: 0.92rem; }
+.hf-dl dt { color: var(--text-soft); }
+.hf-dl dd { margin: 0; word-break: break-word; }
+.hf-muted { color: var(--text-muted); }
+.hf-small { font-size: 0.84rem; }
+.hf-nowrap { white-space: nowrap; }
+.hf-right { text-align: right; }
+
+/* ---- Aportar ---- */
+.hf-stepper { display: flex; gap: 0.75rem; margin: 0.25rem 0 1rem; flex-wrap: wrap; }
+.hf-step {
+    flex: 1 1 200px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.65rem 0.8rem;
+    background: var(--surface-muted);
+    color: var(--text-soft);
+    font-size: 0.88rem;
+}
+.hf-step strong { display: block; color: var(--text); }
+.hf-step.activo { border-color: var(--primary); background: var(--primary-soft); color: var(--text); }
+.hf-step.hecho { border-color: var(--success); background: var(--success-soft); }
+.hf-step.error { border-color: var(--danger); background: var(--danger-soft); }
+.hf-inline-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.hf-amount-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.hf-amount-row .hf-input { flex: 1 1 180px; }
