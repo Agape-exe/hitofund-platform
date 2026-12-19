@@ -45,10 +45,10 @@ Servidas con un servidor estático de Python (no con Live Server), sin errores e
 | Archivo | Estado |
 |---|---|
 | `tests/token/HitoFundToken_test.sol` | 12 aprobadas, 0 fallidas, según la captura registrada por el Estudiante 2 en [02-despliegue.md](../modules/02-despliegue.md). No se repitió en esta consolidación. |
-| `tests/core/HitoFundFlujo_test.sol` (11 casos) | **Pendiente**: sin compilar ni ejecutar. |
-| `tests/core/HitoFundReembolsos_test.sol` (8 casos) | **Pendiente**: sin compilar ni ejecutar. |
+| `tests/core/HitoFundFlujo_test.sol` | 11 aprobadas, 0 fallidas (1.80 s), según las capturas de la ejecución del Estudiante 2 en Remix IDE 2.6.21. |
+| `tests/core/HitoFundReembolsos_test.sol` | 8 aprobadas, 0 fallidas (1.56 s), mismas capturas. |
 
-Los pasos para `HitoFund` están en [tests/core/README.md](../../tests/core/README.md).
+Para `HitoFund`, las capturas no muestran la versión del compilador, el optimizador ni la EVM. Quien ejecutó indica que fijó OpenZeppelin con `remappings.txt`, sin archivo de configuración. No cubren plazos vencidos ni eventos. Los pasos están en [tests/core/README.md](../../tests/core/README.md).
 
 ## 2. Pruebas manuales en Sepolia
 

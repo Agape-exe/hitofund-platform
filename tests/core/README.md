@@ -1,6 +1,17 @@
 # Pruebas de HitoFund.sol en Remix
 
-**Estado: PENDIENTES.** No se han compilado ni ejecutado. Márcalas como aprobadas solo con la captura del resultado de Remix.
+## Resultado registrado
+
+Ejecutadas por el Estudiante 2 en Remix IDE 2.6.21, con Solidity Unit Testing. Según las capturas:
+
+| Archivo | Aprobadas | Fallidas | Tiempo |
+|---|---:|---:|---:|
+| `HitoFundFlujo_test.sol` | 11 | 0 | 1.80 s |
+| `HitoFundReembolsos_test.sol` | 8 | 0 | 1.56 s |
+
+Quien las ejecutó indica que fijó OpenZeppelin con `remappings.txt`, sin archivo de configuración. Las capturas no muestran la versión del compilador, el optimizador ni la EVM, así que esos ajustes no quedan registrados para esta ejecución.
+
+## Archivos
 
 | Archivo | Qué contiene | Casos |
 |---|---|---:|
@@ -8,7 +19,7 @@
 | `HitoFundReembolsos_test.sol` | Cancelación y reembolsos. | 8 |
 | `BaseHitoFund.sol` | Montaje y cuentas auxiliares (no es una prueba). | - |
 
-## Pasos
+## Pasos para repetirlas
 
 1. En [Remix IDE](https://remix.ethereum.org/) crea un workspace vacío y desactiva Auto compile.
 2. Carga estos archivos respetando las carpetas:
