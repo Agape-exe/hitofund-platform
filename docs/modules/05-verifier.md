@@ -96,8 +96,7 @@ enlace registrado.
 
 **Cualquiera que tenga el enlace puede leer el Gist**, aunque no esté listado. Usar solo datos ficticios.
 
-La lectura desde un Gist real y la coincidencia de su SHA-256 siguen **pendientes de comprobación**
-(ver [02-blockchain.md](02-blockchain.md)).
+La lectura desde un Gist real y la coincidencia de su SHA-256 siguen **pendientes de comprobación**.
 
 ## Cómo probarlo
 
