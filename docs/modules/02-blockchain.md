@@ -2,7 +2,7 @@
 
 Responsable: Estudiante 2 (token, MetaMask e integración blockchain).
 
-Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy funciona con un **adaptador mock** que simula MetaMask y los contratos en el navegador. El **adaptador blockchain** ya cubre la billetera y la red (ver la [sección 9](#9-billetera-y-red-en-modo-blockchain)); el token y los contratos siguen pendientes. Las pantallas no tendrán que cambiar.
+Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy el modo activo es `mock`, que simula MetaMask y los contratos en el navegador. El **adaptador blockchain** incluye billetera, red, token y HitoFund desde los PR 6 y 8. Las direcciones de contratos siguen vacías y falta validar la integración en Sepolia (ver la [sección 9](#9-billetera-y-red-en-modo-blockchain)).
 
 > **Cambios en archivos compartidos** (`frontend/shared/api/` y `frontend/shared/mocks/`):
 > - `obtenerSaldoEth` y `obtenerTiempo` ahora lanzan `RED_INCORRECTA` fuera de Sepolia, **también en el mock**. Si una pantalla los usa, debe capturar ese error.
@@ -11,7 +11,7 @@ Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantal
 
 > **Una sola interfaz (16/12/2026).** Las pantallas del ejecutor (Estudiante 4) y su cabecera ya usan solo esta interfaz. Se borraron `frontend/shared/api/hitofund-api.js`, `frontend/shared/api/constants.js`, `frontend/shared/mocks/mock-adapter.js` y `frontend/shared/blockchain/real-adapter.js`: no los importen. `frontend/shared/evidence/validation.js` ahora compara los estados por nombre (`'EnEjecucion'`). Detalles en la [sección 10](#10-pantallas-que-usan-la-interfaz).
 
-> **Versión provisional de los contratos.** La interfaz se basa en la última versión de `HitoFund.sol`, `HitoFundTypes.sol` y `HitoFundToken.sol` que entregó el Estudiante 1 (16/12/2026). Esa versión todavía no está en el repositorio. Cuando suba la oficial, hay que compararla con la [lista de dependencias](#dependencias-del-contrato-provisional) del final.
+> **Contratos publicados.** `contracts/core/HitoFund.sol`, `contracts/core/HitoFundTypes.sol` y `contracts/token/HitoFundToken.sol` ya están en `develop`. Consulten la [lista de dependencias](#dependencias-de-los-contratos) y comparen los ABI al desplegar.
 
 ---
 
@@ -192,6 +192,7 @@ await api.crearProyecto(
   - `mensaje`: texto amigable para la pantalla.
   - `origen`: `'contrato'`, `'billetera'`, `'red'`, `'validacion'` o `'adaptador'`.
   - `motivoContrato`: texto exacto del `require`, o `null`.
+  - `detalle`: información adicional, por ejemplo la dirección de contrato pendiente y `frontend/config/contratos.js`.
 
   Los códigos del contrato están en `ERRORES_CONTRATO` (`contrato.js`). Los propios de la interfaz están en `ERRORES_PROPIOS` (`errores.js`): `BILLETERA_NO_CONECTADA`, `FIRMA_RECHAZADA`, `RED_INCORRECTA`, `SIN_BILLETERA`, `SEPOLIA_NO_ANADIDA`, `FORMATO_INVALIDO`, `NO_IMPLEMENTADO`, `MODO_SIMULACION` y `DESCONOCIDO`.
 
@@ -289,8 +290,10 @@ En `frontend/config/modo.js`:
 
 ```js
 export const MODO = 'mock';        // desarrollo
-// export const MODO = 'blockchain'; // solo billetera y red; el resto lanza NO_IMPLEMENTADO
+// export const MODO = 'blockchain'; // MetaMask, token y HitoFund en Sepolia
 ```
+
+Las direcciones oficiales se registrarán en `frontend/config/contratos.js` tras el despliegue. Mientras estén vacías, las operaciones que las requieran fallan con `NO_IMPLEMENTADO` y un detalle que identifica la dirección faltante, aunque no haya una cuenta conectada.
 
 ---
 
@@ -314,7 +317,9 @@ Las pruebas cubren:
 - los cuatro vencimientos, con los casos límite;
 - los reembolsos proporcionales, incluido el residuo de redondeo;
 - la persistencia y el reinicio;
-- las funciones del modo blockchain todavía no implementadas.
+- los errores del modo blockchain cuando faltan las direcciones de los contratos.
+
+Desde la raíz del repositorio, ejecutar `node --test` para las suites de Node, incluida `tests/blockchain/blockchain-adapter.test.mjs`, que usa proveedores y ethers simulados.
 
 ---
 
@@ -340,20 +345,21 @@ Otras decisiones de este módulo:
 - **Formato de los metadatos.** El JSON de metadatos (`frontend/shared/mocks/archivos/metadatos/*.json`) usa los campos `titulo`, `descripcion` y `hitos[{ entregable, criterio }]`. La pantalla de crear proyecto del Estudiante 4 genera otro formato (`hitofund-metadata-v1`, con `hitos[].criterioAceptacion`); falta unificarlo (ver la [sección 10](#10-pantallas-que-usan-la-interfaz)).
 - **`spender` en `Approval`.** En el historial del mock, el evento `Approval` muestra `spender: 'HitoFund'` en lugar de una dirección. Así no se presenta ninguna dirección de contrato como real.
 - **`Transfer` no se registra.** El historial no incluye los `Transfer` del ERC-20.
-- **Lecturas con la red equivocada.** Con otra red se bloquean las escrituras, `obtenerSaldoEth` y `obtenerTiempo`. Las demás lecturas del mock siguen funcionando; en modo blockchain todavía no están implementadas.
+- **Lecturas con la red equivocada.** Con otra red se bloquean las escrituras, `obtenerSaldoEth` y `obtenerTiempo`. Las demás lecturas del mock siguen funcionando. Las lecturas de contratos en modo blockchain pueden usar el RPC público de Sepolia configurado, aun con MetaMask en otra red.
 
 ---
 
 ## 9. Billetera y red en modo blockchain
 
-Funciones implementadas con MetaMask: `conectar`, `desconectar`, `obtenerCuenta`, `obtenerRed`, `cambiarRed`, `obtenerSaldoEth`, `obtenerTiempo` y `escuchar`. Las demás lanzan `NO_IMPLEMENTADO`.
+El adaptador implementa las funciones de billetera y red (`conectar`, `desconectar`, `obtenerCuenta`, `obtenerRed`, `cambiarRed`, `obtenerSaldoEth`, `obtenerTiempo` y `escuchar`) y las operaciones de token y HitoFund mediante ethers.js. La configuración central incluye los ABI mínimos, el RPC de lectura y las direcciones pendientes del despliegue.
 
-- **ethers.js 6.15.0** se carga desde jsDelivr solo al leer saldo u hora; el modo mock no depende del CDN.
-- **Sin MetaMask:** `obtenerCuenta` devuelve `null`, `escuchar` no avisa nada y el resto lanza `SIN_BILLETERA`.
+- **ethers.js 6.15.0** se carga desde jsDelivr cuando se necesita acceso a la cadena; el modo mock no depende del CDN.
+- **Sin MetaMask:** `obtenerCuenta` devuelve `null`, `escuchar` no recibe avisos de MetaMask, y conectar, cambiar o consultar la red, consultar ETH y obtener la hora fallan con `SIN_BILLETERA`. Las operaciones de contrato comprueban primero sus direcciones. Una vez configuradas, las lecturas públicas y las que reciben una dirección explícita pueden usar el RPC público. Las lecturas que necesitan la cuenta implícita fallan con `SIN_BILLETERA` si falta MetaMask y con `BILLETERA_NO_CONECTADA` si existe pero no hay cuenta conectada. `obtenerRol` devuelve `visitante` si no hay cuenta y HitoFund está configurado.
 - **Cambiar de red:** `wallet_switchEthereumChain` con `0xaa36a7`. Si MetaMask no tiene Sepolia, se lanza `SEPOLIA_NO_ANADIDA`; la app no la añade.
 - **Firma rechazada:** `FIRMA_RECHAZADA`.
 - **Desconectar** olvida la cuenta en esta app (clave `hitofund:billetera-desconectada` en `localStorage`). MetaMask sigue autorizando el sitio hasta que se quite desde la extensión.
-- **`escuchar('datos')`** acepta la suscripción, pero no avisa: aún no hay transacciones.
+- **`escuchar('datos')`** avisa tras una transacción confirmada por el adaptador. Falta probarlo en Sepolia.
+- `obtenerEstadoTransaccion(hashTx)` consulta por hash el recibo o estado de una transacción, sin solicitar firma; se añadió para recuperar el estado de publicación del ejecutor.
 - La app nunca pide claves privadas ni frases de recuperación.
 
 Página de prueba: `frontend/wallet/index.html` (con Live Server). Usa siempre el adaptador blockchain, sin cambiar `modo.js`.
@@ -386,9 +392,9 @@ El detalle está en la sección 9 de `docs/modules/04-executor.md`.
 
 ---
 
-## Dependencias del contrato provisional
+## Dependencias de los contratos
 
-Si alguno de estos elementos cambia en la versión oficial, hay que actualizar **`frontend/shared/api/contrato.js`** y **`frontend/shared/mocks/motor-contrato.js`**. Son los únicos archivos que dependen del contrato.
+Si alguno de estos elementos cambia, revisar **`frontend/shared/api/contrato.js`**, **`frontend/shared/mocks/motor-contrato.js`**, **`frontend/config/contratos.js`** y **`frontend/shared/blockchain/adaptador-blockchain.js`** para mantener las reglas, ABI y conversiones compatibles con Solidity.
 
 ### HitoFund.sol: funciones
 
@@ -536,7 +542,7 @@ event ReembolsoRetirado(uint256 indexed id, address indexed aportante, uint256 m
 | Ya retiraste tu reembolso | `YA_REEMBOLSADO` |
 | Espera 24 horas entre usos del faucet (token) | `FAUCET_EN_ESPERA` |
 
-Hay errores que el contrato provisional no produce con un texto. Una categoría fuera de rango o un `bytes32` mal formado los rechaza el ABI. Los errores personalizados de OpenZeppelin v5 (`ERC20InsufficientBalance`, `ERC20InsufficientAllowance`, `OwnableUnauthorizedAccount`, `ReentrancyGuardReentrantCall`) casi nunca se verán, porque `depositar` revisa antes el saldo y el allowance. La interfaz reporta los primeros como `FORMATO_INVALIDO` y cualquier otro caso como `DESCONOCIDO`.
+Hay errores que el contrato no produce con un texto. Una categoría fuera de rango o un `bytes32` mal formado los rechaza la validación del adaptador o el ABI. Los errores personalizados de OpenZeppelin v5 (`ERC20InsufficientBalance`, `ERC20InsufficientAllowance`, `OwnableUnauthorizedAccount`, `ReentrancyGuardReentrantCall`) requieren verificar su traducción en ejecución. El adaptador traduce los motivos conocidos del contrato y otros errores pueden aparecer como `DESCONOCIDO`.
 
 ---
 
@@ -544,6 +550,7 @@ Hay errores que el contrato provisional no produce con un texto. Una categoría 
 
 ```
 frontend/config/modo.js                    selector de modo
+frontend/config/contratos.js               configuración de Sepolia y ABI mínimos
 frontend/shared/api/index.js               punto de entrada (importar desde aquí)
 frontend/shared/api/interfaz.js            interfaz documentada (JSDoc)
 frontend/shared/api/contrato.js            todo lo que depende del contrato
@@ -555,7 +562,7 @@ frontend/shared/mocks/datos-ejemplo.js     cuentas, proyectos y archivos de ejem
 frontend/shared/mocks/almacenamiento.js    localStorage con bigint y versión
 frontend/shared/mocks/panel-simulacion.js  panel del modo simulación
 frontend/shared/mocks/archivos/            evidencias y metadatos ficticios
-frontend/shared/blockchain/adaptador-blockchain.js  billetera y red; el resto NO_IMPLEMENTADO
+frontend/shared/blockchain/adaptador-blockchain.js  billetera, red, token y HitoFund
 frontend/shared/blockchain/ethers.js       carga de ethers 6.15.0 desde CDN
 frontend/shared/wallet/billetera.js        detección de MetaMask y sus errores
 frontend/wallet/                           página de prueba de billetera
