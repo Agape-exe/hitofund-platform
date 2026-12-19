@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mis encargos · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Mis encargos</h1>
+                <p class="hf-page-subtitle" id="encargos-identidad">
+                    Proyectos en los que eres el verificador designado.
+                </p>
+            </div>
+        </div>
+
+        <div id="encargos-contenido" aria-live="polite">
+            <p class="hf-muted">Cargando encargos…</p>
+        </div>
+    </main>
+
+    <script type="module" src="./js/mis-encargos.js"></script>
+</body>
+</html>
