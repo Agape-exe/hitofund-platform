@@ -12,13 +12,13 @@ Esta guía y las pruebas se prepararon el 16/12/2026 sobre `develop` (`9b383b5`)
 
 `tests/token/HitoFundToken_test.sol` y `tests/token/CuentaPruebaToken.sol` dependen de `contracts/token/HitoFundToken.sol`. Los demás contratos están en `contracts/core/HitoFund.sol` y `contracts/core/HitoFundTypes.sol`. Cargar los contratos del repositorio en un workspace independiente de Remix siguiendo la sección 4. Los SHA-256 pueden variar si Git convierte los finales de línea. Antes de desplegar, repetir las comprobaciones sobre el commit exacto acordado por el equipo.
 
-**Actualización posterior (`fix/02-nombre-token`):** el nombre del token cambió a `HitoFund Sol de Prueba`. Se mantienen el símbolo `htPEN`, los 6 decimales, el faucet y los permisos. Los SHA-256 y la revisión de la sección 2 corresponden a las copias originales. El nuevo resultado de las pruebas en Remix se registra en la sección 5; queda pendiente la evidencia de la configuración de compilación.
+**Actualización posterior (`fix/02-nombre-token`):** el nombre del token cambió a `HitoFund Sol de Prueba`. Se mantienen el símbolo `htPEN`, los 6 decimales, el faucet y los permisos. Los SHA-256 corresponden a las copias originales. El nuevo resultado de las pruebas en Remix se registra en la sección 5 y el despliegue verificado en Sepolia se registra en la sección 9.
 
 ## 2. Revisión del token publicado
 
 | Elemento | Hallazgo de la lectura del código |
 |---|---|
-| Metadatos | `HitoFund Peso`, símbolo `htPEN`, 6 decimales (según el contrato publicado). |
+| Metadatos | `HitoFund Sol de Prueba`, símbolo `htPEN`, 6 decimales (según el contrato desplegado). |
 | Suministro | Empieza en cero. `1 htPEN = 1_000_000` unidades mínimas. |
 | Faucet | Emite `5_000_000_000` unidades mínimas (5,000 htPEN). Cada dirección tiene su propio `ultimoFaucet`. |
 | Espera | El primer uso está permitido y el siguiente se permite desde `ultimoFaucet + 86400` segundos inclusive, según `block.timestamp`. `proximoFaucet` devuelve cero si nunca se usó. |
@@ -49,7 +49,7 @@ Referencias: [ERC20 v5.4.0](https://github.com/OpenZeppelin/openzeppelin-contrac
 
 Los contratos publicados declaran `pragma solidity ^0.8.20`. En el tag oficial de OpenZeppelin 5.4.0, `ERC20`, `Ownable`, `SafeERC20` y `ReentrancyGuard` declaran `^0.8.20`. Solidity 0.8.30 satisface esos rangos. `shanghai` fija un objetivo compatible con Sepolia y evita depender del objetivo predeterminado del compilador.
 
-La captura de Remix de HitoFund muestra compilación exitosa con solc `0.8.30`, EVM `shanghai`, optimizador activado a `200` runs y Via IR desactivado. **El optimizador con 200 runs es obligatorio para HitoFund**: antes de activarlo, el Estudiante 2 reportó una advertencia por 27 633 bytes (límite de 24 576); con esa configuración la advertencia desapareció. El tamaño optimizado exacto sigue pendiente. La captura no muestra la versión resuelta de OpenZeppelin ni la metadata de compilación. Confirmar la dependencia propuesta (`5.4.0`) y guardar esos datos antes del despliegue.
+La captura de Remix de HitoFund muestra compilación exitosa con solc `0.8.30`, EVM `shanghai`, optimizador activado a `200` runs y Via IR desactivado. **El optimizador con 200 runs es obligatorio para HitoFund**: antes de activarlo, el Estudiante 2 reportó una advertencia por 27 633 bytes (límite de 24 576); con esa configuración la advertencia desapareció. El tamaño del código de ejecución desplegado es de 15 489 bytes; la verificación de los parámetros de compilación en Sepolia se registra en la sección 9.
 
 Fuentes: [Solidity 0.8.30](https://github.com/ethereum/solidity/releases/tag/v0.8.30), [opciones del compilador 0.8.30](https://docs.soliditylang.org/en/v0.8.30/using-the-compiler.html), [OpenZeppelin 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/releases/tag/v5.4.0).
 
@@ -154,9 +154,9 @@ Ethereum permite como máximo 24,576 bytes de código de ejecución por contrato
 
 4. El primer resultado es la cantidad real de bytes y el segundo debe ser `True`. Revisar también la advertencia del compilador sobre tamaño. Registrar el resultado y el margen disponible (`24576 - $tamanoEjecucion`). Si excede el límite, consultar con el Estudiante 1 antes de cambiar configuración o contrato. Toda configuración distinta requiere recompilar y repetir las pruebas.
 
-## 7. Desplegar en Sepolia más adelante
+## 7. Procedimiento de despliegue en Sepolia
 
-Los contratos ya están publicados en el repositorio. El despliegue se efectuará cuando el equipo haya completado la revisión y las pruebas pendientes. Se necesita MetaMask configurada en Sepolia (`chain ID 11155111` / `0xaa36a7`) con SepoliaETH de prueba para el gas. Las operaciones son firmadas por el dueño de la billetera.
+Los contratos oficiales ya están desplegados y verificados (sección 9). Se conserva el procedimiento para documentar cómo se despliegan. Se necesita MetaMask configurada en Sepolia (`chain ID 11155111` / `0xaa36a7`) con SepoliaETH de prueba para el gas. Las operaciones son firmadas por el dueño de la billetera.
 
 1. Abrir la versión oficial acordada de `HitoFundToken.sol` en Remix y compilarla con la configuración definitiva. En Deploy & Run seleccionar **Browser Extension** (en versiones anteriores, `Injected Provider - MetaMask`), elegir MetaMask y comprobar cuenta y red tanto en Remix como en la extensión.
 2. Elegir `HitoFundToken`, dejar Value en 0 y pulsar Deploy. El constructor no recibe argumentos. Confirmar en MetaMask y esperar el recibo exitoso. Guardar dirección y bloque de despliegue del token.
@@ -171,7 +171,7 @@ Fuente: [Deploy & Run de Remix](https://remix-ide.readthedocs.io/en/latest/run.h
 1. Activar **Contract Verification** en Remix desde Plugin Manager y usar la pestaña de verificación. Seleccionar Sepolia, la dirección y el contrato exactos que se desplegaron. Mantener las fuentes, el compilador, los remappings y el resto de ajustes originales.
 2. Para el token no hay argumentos. Para HitoFund introducir la dirección del token original como argumento `direccionToken`. Seleccionar Etherscan. Si el servicio requiere una API key, su propietario puede configurarla directamente en Remix Settings o en Contract Verification Settings, sin guardarla en el repositorio.
 3. Pulsar Verify. Comprobar el resultado en el explorador de Sepolia [sepolia.etherscan.io](https://sepolia.etherscan.io/), abriendo la dirección del contrato y su pestaña Contract. Debe aparecer el código verificado. Si falla, conservar el mensaje de error y comprobar primero fuentes, ajustes y argumentos de despliegue.
-4. Guardar por separado los datos de **cada** contrato para completar la futura integración del adaptador blockchain.
+4. Guardar por separado los datos de **cada** contrato para integrar el adaptador blockchain.
 
 | Dato | Cómo obtenerlo cuando se despliegue |
 |---|---|
@@ -188,10 +188,44 @@ Fuente: [Deploy & Run de Remix](https://remix-ide.readthedocs.io/en/latest/run.h
 
 Referencias: [Contract Verification de Remix](https://remix-ide.readthedocs.io/en/latest/contract_verification.html) y [verificación mediante Remix de Etherscan](https://docs.etherscan.io/contract-verification/verify-with-remix).
 
-## 9. Registro de esta tarea y pendientes
+## 9. Despliegue oficial y comprobaciones
+
+Despliegue comunicado desde `develop` en Ethereum Sepolia, chain ID `11155111` (`0xaa36a7`). El 19/12/2026 se comprobaron los dos contratos mediante el RPC público `https://ethereum-sepolia-rpc.publicnode.com` y sus páginas de Etherscan.
+
+| Contrato | Dirección | Bloque | Transacción de despliegue |
+|---|---|---:|---|
+| HitoFundToken | [`0xb1ec85d9d298562bdd0bf8113d59ab3c3531621f`](https://sepolia.etherscan.io/address/0xb1ec85d9d298562bdd0bf8113d59ab3c3531621f#code) | 12369819 | [`0x18fe08fbfd876cc1680035d587716f06b86ed1c0f0129bff7ab060b5cc969271`](https://sepolia.etherscan.io/tx/0x18fe08fbfd876cc1680035d587716f06b86ed1c0f0129bff7ab060b5cc969271) |
+| HitoFund | [`0xfbe48fb32a04aa7bd0c1eebf58d5256a749fa572`](https://sepolia.etherscan.io/address/0xfbe48fb32a04aa7bd0c1eebf58d5256a749fa572#code) | 12369853 | [`0x9b060b8d299453b703590bb6b4604e7b143189d645b2996ac5eff4b66777114f`](https://sepolia.etherscan.io/tx/0x9b060b8d299453b703590bb6b4604e7b143189d645b2996ac5eff4b66777114f) |
+
+Los dos recibos (`eth_getTransactionReceipt`) tienen estado `0x1` y coinciden con las direcciones, bloques y transacciones indicados. Ambos despliegues se realizaron desde `0xc5A0a4E4CdB6d4dDA76763FB32b4BA21c7A7b0E8`.
+
+| Lectura RPC | Resultado |
+|---|---|
+| `eth_chainId` | `11155111` |
+| `eth_getCode(token)` | 2 807 bytes de código de ejecución |
+| `eth_getCode(hitoFund)` | 15 489 bytes de código de ejecución |
+| `HitoFund.token()` | `0xb1ec85d9d298562bdd0bf8113d59ab3c3531621f` |
+| `HitoFundToken.name()` | `HitoFund Sol de Prueba` |
+| `HitoFundToken.symbol()` | `htPEN` |
+| `HitoFundToken.decimals()` | `6` |
+| `HitoFundToken.owner()` | `0xc5A0a4E4CdB6d4dDA76763FB32b4BA21c7A7b0E8` |
+
+Las lecturas se hicieron con `eth_getCode` y `eth_call` en `latest` (la altura de cadena consultada fue 12369932). Las dos páginas de Etherscan muestran verificación **Exact Match**, Solidity `v0.8.30+commit.73712a01`, optimizador activado con 200 runs y EVM `shanghai`. La dependencia de despliegue comunicada es OpenZeppelin `5.4.0`. El commit exacto usado al compilar en Remix queda por registrar. La integración parte del commit `a45df8c` de `develop`.
+
+En `frontend/config/contratos.js` se registran ambas direcciones y `bloqueDespliegue = 12369819`, desde el despliegue más antiguo para abarcar los eventos del token y de HitoFund. El modo predeterminado sigue siendo `mock` en `frontend/config/modo.js`.
+
+### Prueba de lectura pública y regresión (19/12/2026)
+
+Con un servidor HTTP estático en la raíz y Edge sin MetaMask, se importó `crearApi` de `frontend/shared/api/index.js` y se creó `crearApi('blockchain')` temporalmente en el navegador. `obtenerCuenta()` devolvió `null`, `listarProyectos()` devolvió `[]` y `obtenerHistorial()` devolvió `[]`. No había proyectos ni eventos del historial de la interfaz en el momento de prueba. Se observaron únicamente llamadas `eth_chainId`, `eth_getCode`, `eth_call`, `eth_blockNumber` y `eth_getLogs`. El `api` predeterminado seguía en `mock`.
+
+- `node --test`: 128 pruebas, 127 aprobadas, 0 fallidas y 1 TODO preexistente (`Rechazar un hito sin motivo debería fallar`).
+- `tests/blockchain/index.html`: 60/60 aprobadas.
+- `tests/blockchain/billetera.html`: 18/18 aprobadas.
+
+### Pendientes y pruebas anteriores
 
 - Contratos publicados y comparados con las copias previas; coinciden al ignorar los finales de línea.
 - Capturas del Estudiante 2: 12 pruebas de token aprobadas, 0 fallidas (0,56 s) y HitoFund compilado con Solidity 0.8.30 y optimizador de 200 runs.
-- Nueva captura de Remix aportada tras el cambio de nombre: 12 pruebas aprobadas, 0 fallidas (0,45 s). La evidencia de la configuración de compilación y las dependencias resueltas de esta ejecución sigue pendiente.
-- Pendientes: comprobar los eventos, un segundo faucet después de transcurrir las 24 horas y sus límites, y el comportamiento de HitoFund en ejecución. Medir su tamaño optimizado exacto y confirmar la metadata y dependencias de compilación.
-- Acordar con el equipo las reglas de cancelación y los vencimientos de revisión. El despliegue, las direcciones oficiales, los bloques y los ABI completos generados por el compilador se registrarán en una tarea posterior.
+- Nueva captura de Remix aportada tras el cambio de nombre: 12 pruebas aprobadas, 0 fallidas (0,45 s).
+- Pendientes: recorrer el flujo con MetaMask, comprobar eventos con datos reales, el segundo faucet después de las 24 horas y sus límites, conservar el input JSON de compilación y los ABI completos.
+- Acordar con el equipo las reglas de cancelación y los vencimientos de revisión. La [guía de prueba manual](02-blockchain.md#11-prueba-manual-en-sepolia-con-metamask) describe las pantallas disponibles.

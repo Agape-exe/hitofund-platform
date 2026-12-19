@@ -218,7 +218,11 @@ test("Permisos de evidencia: pendiente, rechazado, futuro, vencido y cuenta inco
 test("Adaptadores mock y blockchain exponen la interfaz común completa sin simular transacciones en blockchain", async () => {
     // Los dos adaptadores implementan todas las funciones de la interfaz común.
     assert.doesNotThrow(() => verificarAdaptador(crearMock()));
-    const blockchain = crearAdaptadorBlockchain({ obtenerProveedor: () => null, almacenamiento: null });
+    const blockchain = crearAdaptadorBlockchain({
+        obtenerProveedor: () => null,
+        almacenamiento: null,
+        contratos: { hitoFund: "", token: "", bloqueDespliegue: 0, rpcLectura: "" }
+    });
     assert.doesNotThrow(() => verificarAdaptador(blockchain));
     assert.equal(blockchain.simulacion, null);
 
@@ -227,7 +231,7 @@ test("Adaptadores mock y blockchain exponen la interfaz común completa sin simu
     assert.match(METODOS_API.presentarEvidencia, /HitoFund\.presentarEvidencia/);
     assert.match(METODOS_API.cancelar, /HitoFund\.cancelar/);
 
-    // Mientras no estén los contratos, el modo blockchain no simula éxito: lanza NO_IMPLEMENTADO.
+    // Con una configuración sin contratos, el modo blockchain lanza NO_IMPLEMENTADO.
     await assert.rejects(
         () => blockchain.crearProyecto({}, []),
         (err) => err.codigo === "NO_IMPLEMENTADO"

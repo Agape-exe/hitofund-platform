@@ -2,7 +2,7 @@
 
 Responsable: Estudiante 2 (token, MetaMask e integración blockchain).
 
-Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy el modo activo es `mock`, que simula MetaMask y los contratos en el navegador. El **adaptador blockchain** incluye billetera, red, token y HitoFund desde los PR 6 y 8. Las direcciones de contratos siguen vacías y falta validar la integración en Sepolia (ver la [sección 9](#9-billetera-y-red-en-modo-blockchain)).
+Esta guía es para los Estudiantes 3, 4 y 5. Explica cómo usar desde sus pantallas la **interfaz común** de HitoFund. Hoy el modo activo es `mock`, que simula MetaMask y los contratos en el navegador. El **adaptador blockchain** incluye billetera, red, token y HitoFund desde los PR 6 y 8. Los contratos oficiales de Sepolia ya están configurados y se han comprobado las lecturas públicas (ver la [sección 9](#9-billetera-y-red-en-modo-blockchain)).
 
 > **Cambios en archivos compartidos** (`frontend/shared/api/` y `frontend/shared/mocks/`):
 > - `obtenerSaldoEth` y `obtenerTiempo` ahora lanzan `RED_INCORRECTA` fuera de Sepolia, **también en el mock**. Si una pantalla los usa, debe capturar ese error.
@@ -293,7 +293,7 @@ export const MODO = 'mock';        // desarrollo
 // export const MODO = 'blockchain'; // MetaMask, token y HitoFund en Sepolia
 ```
 
-Las direcciones oficiales se registrarán en `frontend/config/contratos.js` tras el despliegue. Mientras estén vacías, las operaciones que las requieran fallan con `NO_IMPLEMENTADO` y un detalle que identifica la dirección faltante, aunque no haya una cuenta conectada.
+Las direcciones oficiales se encuentran en `frontend/config/contratos.js`, con `bloqueDespliegue = 12369819` (ver el [registro de despliegue](02-despliegue.md#9-despliegue-oficial-y-comprobaciones)). Para probar con MetaMask, cambiar localmente el modo a `blockchain` y volver a `mock` al terminar. Si se proporciona una configuración con direcciones vacías, las operaciones que las requieran fallan con `NO_IMPLEMENTADO` y un detalle que identifica la dirección faltante, aunque no haya una cuenta conectada.
 
 ---
 
@@ -303,7 +303,7 @@ Las direcciones oficiales se registrarán en `frontend/config/contratos.js` tras
 2. La página ejecuta las pruebas sola y muestra cuántas pasaron.
 3. Abre también `tests/blockchain/billetera.html`: prueba la billetera y la red con un proveedor simulado, sin MetaMask. Necesita internet para cargar ethers.
 
-Cada prueba usa su propia simulación en memoria, con el reloj fijo, y no toca los datos de `localStorage`.
+Las pruebas del mock usan simulaciones en memoria con reloj fijo. Las pruebas de billetera y contratos usan configuraciones propias, incluidas las direcciones vacías para los casos `NO_IMPLEMENTADO`.
 
 Las pruebas cubren:
 - los datos de ejemplo;
@@ -351,7 +351,10 @@ Otras decisiones de este módulo:
 
 ## 9. Billetera y red en modo blockchain
 
-El adaptador implementa las funciones de billetera y red (`conectar`, `desconectar`, `obtenerCuenta`, `obtenerRed`, `cambiarRed`, `obtenerSaldoEth`, `obtenerTiempo` y `escuchar`) y las operaciones de token y HitoFund mediante ethers.js. La configuración central incluye los ABI mínimos, el RPC de lectura y las direcciones pendientes del despliegue.
+El adaptador implementa las funciones de billetera y red (`conectar`, `desconectar`, `obtenerCuenta`, `obtenerRed`, `cambiarRed`, `obtenerSaldoEth`, `obtenerTiempo` y `escuchar`) y las operaciones de token y HitoFund mediante ethers.js. La configuración central incluye los ABI mínimos, el RPC de lectura y las direcciones oficiales verificadas de Sepolia.
+
+- HitoFund: `0xfbe48fb32a04aa7bd0c1eebf58d5256a749fa572` (bloque 12369853).
+- HitoFundToken: `0xb1ec85d9d298562bdd0bf8113d59ab3c3531621f` (bloque 12369819).
 
 - **ethers.js 6.15.0** se carga desde jsDelivr cuando se necesita acceso a la cadena; el modo mock no depende del CDN.
 - **Sin MetaMask:** `obtenerCuenta` devuelve `null`, `escuchar` no recibe avisos de MetaMask, y conectar, cambiar o consultar la red, consultar ETH y obtener la hora fallan con `SIN_BILLETERA`. Las operaciones de contrato comprueban primero sus direcciones. Una vez configuradas, las lecturas públicas y las que reciben una dirección explícita pueden usar el RPC público. Las lecturas que necesitan la cuenta implícita fallan con `SIN_BILLETERA` si falta MetaMask y con `BILLETERA_NO_CONECTADA` si existe pero no hay cuenta conectada. `obtenerRol` devuelve `visitante` si no hay cuenta y HitoFund está configurado.
@@ -365,6 +368,18 @@ El adaptador implementa las funciones de billetera y red (`conectar`, `desconect
 - La app nunca pide claves privadas ni frases de recuperación.
 
 Página de prueba: `frontend/wallet/index.html` (con Live Server). Usa siempre el adaptador blockchain, sin cambiar `modo.js`.
+
+**Lecturas públicas verificadas el 19/12/2026.** En el navegador, sin MetaMask, se puede usar la consola de una página servida desde la raíz del repositorio para repetir la comprobación de solo lectura:
+
+```js
+const { api, crearApi } = await import('/frontend/shared/api/index.js');
+const lectura = crearApi('blockchain');
+console.log(api.modo, await lectura.obtenerCuenta());
+console.log(await lectura.listarProyectos());
+console.log(await lectura.obtenerHistorial());
+```
+
+Se obtuvo `mock` y `null`, seguidos de dos listas vacías (`[]`). El historial se consultó desde el bloque de despliegue del token. No se enviaron transacciones. El [registro de despliegue](02-despliegue.md#9-despliegue-oficial-y-comprobaciones) incluye los resultados de todas las suites y lecturas de red.
 
 ---
 
@@ -401,6 +416,30 @@ La lectura de los metadatos desde un Gist real y la coincidencia de su SHA-256 *
 1. **Lectura de metadatos en la interfaz.** El Estudiante 5 también la necesitará; hoy vive en el módulo 04.
 2. **Formato único de metadatos** (`criterio` frente a `criterioAceptacion`).
 3. **Enlace al explorador.** `Evento` no trae enlace y no hay una constante con la URL de Etherscan; el módulo 04 lo arma solo en modo blockchain.
+
+---
+
+## 11. Prueba manual en Sepolia con MetaMask
+
+Preparación: abrir la raíz del repositorio en Live Server y cambiar temporalmente `MODO` a `'blockchain'` en la copia local. Preparar cuatro cuentas distintas de MetaMask (ejecutor E, verificador V, financiadores A y B). Activar las redes de prueba y elegir Sepolia. Cada cuenta necesita SepoliaETH para pagar el gas, que se puede obtener usando uno de los [faucets de Sepolia](https://ethereum.org/developers/docs/networks/#sepolia). En `frontend/wallet/index.html`, conectar cada cuenta y comprobar la dirección, la red y el saldo ETH.
+
+En cada cambio de rol elegir la cuenta correspondiente en MetaMask y verificar que la cabecera de la aplicación muestra su dirección. Confirmar cada transacción desde esa cuenta y esperar el resultado antes de continuar. Las direcciones de contrato ya se han configurado.
+
+| Paso y cuenta | Pantalla (ruta desde la raíz) | Acción y resultado esperado |
+|---|---|---|
+| 1 · E | `frontend/executor/create-project.html` | Crear un proyecto ficticio con V como verificador, meta de 100 htPEN y dos hitos de 40 y 60 htPEN. Fijar plazos futuros y crecientes con margen para revisión. Generar y descargar los metadatos JSON, publicar el archivo exacto en Gist y pegar su URL Raw según la sección 10. Confirmar la creación y anotar el ID N. Estado `EsperandoVerificador`. |
+| 2 · V | `frontend/verifier/index.html` → `assigned-project.html?id=N` | Aceptar el encargo y confirmar. Estado `Financiando`. |
+| 3 · A y B | `frontend/catalog/index.html` → detalle → `frontend/funder/contribute.html?id=N` | En cada cuenta, pulsar **Pedir htPEN de prueba** si el faucet está disponible. Comprobar el saldo en la misma pantalla (5 000 htPEN adicionales tras confirmar; espera 24 h). A aporta 40 y B aporta 60, confirmando la autorización `approve` si hace falta y el depósito `depositar`. Al completar la meta el estado pasa a `EnEjecucion`. |
+| 4 · E | `frontend/executor/index.html` → detalle → `evidence.html?id=N&hito=0` | Elegir un archivo de evidencia ficticio, calcular su SHA-256 y registrar el enlace compartido de Drive del mismo archivo. Confirmar. El hito queda `EnRevision`. |
+| 5 · V | `frontend/verifier/review.html?id=N` | Descargar y seleccionar el archivo original, comprobar que coincide el hash, revisar el criterio y confirmar la aprobación. El ejecutor recibe 40 htPEN y se habilita el segundo hito. |
+| 6 · E y V | `frontend/executor/evidence.html?id=N&hito=1` y `frontend/verifier/review.html?id=N` | Presentar y aprobar la segunda evidencia. Para probar iteraciones, V puede rechazar primero con un motivo, E reenviar otra evidencia y V aprobarla dentro de los plazos. El proyecto acaba `Completado`, con 100 htPEN pagados a E. |
+| 7 · Todos | `frontend/catalog/project-detail.html?id=N`, `frontend/executor/project-detail.html?id=N`, `frontend/funder/index.html`, `frontend/verifier/history.html` | Comprobar los estados, los dos aportes y pagos, el historial por rol y los comprobantes en Etherscan. Confirmar los saldos htPEN en MetaMask importando el token oficial de 6 decimales. |
+
+Opcionalmente, crear un segundo proyecto para probar cancelaciones y reembolsos: el ejecutor puede cancelar desde su detalle cuando el contrato lo permite; los aportantes pueden cancelar tras un vencimiento desde Mis aportes. En caso de financiación vencida, el detalle público permite cerrarla y, cuando hay saldo disponible, los financiadores pueden retirar su reembolso desde Mis aportes o el detalle público. El rechazo del encargo y el cierre de aceptación vencida están en el detalle del verificador.
+
+**Acciones sin pantalla propia:** el faucet de SepoliaETH es externo; el faucet htPEN solo tiene botón en el formulario de aporte. El saldo htPEN se muestra también en la cabecera de la aplicación y en Mis aportes. `frontend/wallet/index.html` muestra ETH y red. El `mint` administrativo y la gestión de propiedad del token carecen de controles en el frontend. El verificador puede cancelar por vencimiento según el contrato, pero su pantalla de revisión solo informa de esa posibilidad y carece de botón para cancelar.
+
+Al terminar, devolver `frontend/config/modo.js` a `export const MODO = 'mock';`. Esta guía queda pendiente de ejecutar con cuentas reales de prueba.
 
 ---
 

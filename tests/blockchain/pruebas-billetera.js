@@ -69,7 +69,11 @@ function memoria() {
 
 /** @param {ReturnType<typeof proveedorSimulado>|null} proveedor */
 function adaptador(proveedor, almacenamiento = memoria()) {
-  return crearAdaptadorBlockchain({ obtenerProveedor: () => proveedor, almacenamiento });
+  return crearAdaptadorBlockchain({
+    obtenerProveedor: () => proveedor,
+    almacenamiento,
+    contratos: { hitoFund: '', token: '', bloqueDespliegue: 0, rpcLectura: '' },
+  });
 }
 
 grupo('Billetera', () => {
