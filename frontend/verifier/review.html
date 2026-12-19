@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Revisar hito · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <p class="hf-small">
+            <a href="./index.html">← Mis encargos</a>
+            <span id="revision-volver"></span>
+        </p>
+        <div class="hf-page-header">
+            <div style="min-width: 0;">
+                <h1 class="hf-page-title" id="revision-titulo">Revisar hito</h1>
+                <p class="hf-page-subtitle" id="revision-subtitulo"></p>
+            </div>
+        </div>
+
+        <div id="revision-resultado" class="hf-alert" role="status" hidden></div>
+        <div id="revision-contenido">
+            <p class="hf-muted">Cargando la entrega…</p>
+        </div>
+    </main>
+
+    <script type="module" src="./js/revision-hito.js"></script>
+</body>
+</html>

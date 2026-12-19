@@ -22,6 +22,7 @@ import {
     urlSegura
 } from "../../catalog/js/comun.js";
 import { accionesEncargo, conflictoIntereses, ejecutarAccion } from "./encargos.js";
+import { estadoRevision } from "./revision.js";
 import { montarCabeceraVerificador, pintarEstado, revisarAcceso } from "./comun-verificador.js";
 
 const idProyecto = Number(new URLSearchParams(location.search).get("id"));
@@ -105,6 +106,18 @@ function bloqueAcciones(p, permitidas) {
             <h2 class="hf-section-title" style="margin-top: 0;">Tu respuesta</h2>
             ${permitidas.nota ? `<p class="hf-small hf-muted">${escapeHtml(permitidas.nota)}</p>` : ""}
             ${cuerpo}
+        </section>`;
+}
+
+/** Acceso a la revisión, solo para el verificador designado y con un hito en revisión. */
+function bloqueRevision(p, cuenta, ahora) {
+    const { caso, indice, limite } = estadoRevision({ proyecto: p, hitos: p.hitos, cuenta, ahora });
+    if (caso !== "abierta" && caso !== "vencida") return "";
+    return `
+        <section class="hf-card">
+            <h2 class="hf-section-title" style="margin-top: 0;">Hito ${indice + 1} en revisión</h2>
+            <p class="hf-small hf-muted">${caso === "vencida" ? "Venció el plazo de revisión" : "Revisar hasta"}: ${escapeHtml(formatearFecha(limite))} · ${escapeHtml(textoPlazo(limite, ahora))}</p>
+            <a class="hf-btn hf-btn-primary" href="./review.html?id=${p.id}">${caso === "vencida" ? "Ver la entrega" : "Revisar evidencia"}</a>
         </section>`;
 }
 
@@ -213,6 +226,7 @@ async function dibujar() {
                 </section>
             </div>
             <div class="hf-stack" style="min-width: 0;">
+                ${bloqueRevision(p, acceso.cuenta, ahora)}
                 ${bloqueAcciones(p, accionesEncargo({ proyecto: p, cuenta: acceso.cuenta, ahora }))}
                 <section class="hf-card">
                     <h2 class="hf-section-title" style="margin-top: 0;">Datos del encargo</h2>

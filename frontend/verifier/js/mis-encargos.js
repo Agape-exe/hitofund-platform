@@ -5,6 +5,7 @@ import { escapeHtml } from "../../shared/evidence/html.js";
 import { ahoraCadena } from "../../executor/js/interfaz-ejecutor.js";
 import { formatearFecha, tarjetaProyecto, textoPlazo } from "../../catalog/js/comun.js";
 import { cargarEncargos, clasificarEncargos, GRUPOS } from "./encargos.js";
+import { hayHitoEnRevision } from "./revision.js";
 import { montarCabeceraVerificador, pintarEstado, revisarAcceso } from "./comun-verificador.js";
 
 const elIdentidad = document.getElementById("encargos-identidad");
@@ -19,12 +20,16 @@ const SECCIONES = {
 /** Número de la última lectura: las anteriores que terminen tarde se descartan. */
 let lectura = 0;
 
-function bloqueSituacion({ situacion }, ahora) {
+function bloqueSituacion({ proyecto, hitos, situacion }, ahora) {
     if (!situacion.aviso) return "";
+    const revisar = hayHitoEnRevision(proyecto, hitos)
+        ? `<div style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-primary hf-btn-sm" href="./review.html?id=${proyecto.id}">${ahora > situacion.limite ? "Ver la entrega" : "Revisar hito"}</a></div>`
+        : "";
     return `
         <div class="hf-small" style="border-top: 1px solid var(--border); padding-top: 0.7rem;">
             <strong>${escapeHtml(situacion.aviso)}</strong>
             <div class="hf-muted">${escapeHtml(formatearFecha(situacion.limite))} · ${escapeHtml(textoPlazo(situacion.limite, ahora))}</div>
+            ${revisar}
         </div>`;
 }
 
