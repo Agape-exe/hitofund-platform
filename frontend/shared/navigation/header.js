@@ -72,10 +72,26 @@ async function opcionesCuenta(cuenta) {
  * `onCambioCuenta` se llama cuando cambia la cuenta (desde esta barra, el panel de simulación
  * o MetaMask), la red o los datos (una transacción confirmada o el tiempo simulado).
  * @param {HTMLElement} contenedor
- * @param {{ paginaActiva: 'dashboard'|'create'|'detail'|'evidence', onCambioCuenta?: () => void }} opciones
+ * `marca` y `nav` son opcionales: si se omiten se dibuja la cabecera del ejecutor, igual que antes.
+ * Los otros módulos (catálogo, financiador, verificador) pasan su propio menú.
+ * @param {{
+ *   paginaActiva: string,
+ *   onCambioCuenta?: () => void,
+ *   marca?: { texto: string, href: string },
+ *   nav?: Array<{ clave: string, texto: string, href: string }>
+ * }} opciones
  */
 export async function renderizarHeader(contenedor, opciones = {}) {
-    const { paginaActiva = "dashboard", onCambioCuenta } = opciones;
+    const { paginaActiva = "dashboard", onCambioCuenta, marca, nav } = opciones;
+    const marcaFinal = marca ?? { texto: "HitoFund · Ejecutor", href: "./index.html" };
+    const navFinal = nav ?? [
+        { clave: "dashboard", texto: "Mis Proyectos", href: "./index.html" },
+        { clave: "create", texto: "Crear Proyecto", href: "./create-project.html" }
+    ];
+    const etiquetaNav = nav ? "Navegación principal" : "Navegación del ejecutor";
+    const enlacesNav = navFinal
+        .map((e) => `<a href="${escapeHtml(e.href)}" class="${paginaActiva === e.clave ? "active" : ""}">${escapeHtml(e.texto)}</a>`)
+        .join("\n                    ");
     const modoReal = api.modo === "blockchain";
     const cuenta = await api.obtenerCuenta().catch(() => null);
     const [saldo, opcionesCuentas, red] = await Promise.all([
@@ -107,13 +123,12 @@ export async function renderizarHeader(contenedor, opciones = {}) {
     contenedor.innerHTML = `
         <header class="hf-header">
             <div class="hf-header-inner">
-                <a class="hf-brand" href="./index.html">
+                <a class="hf-brand" href="${escapeHtml(marcaFinal.href)}">
                     <span class="hf-brand-badge">HF</span>
-                    <span>HitoFund · Ejecutor</span>
+                    <span>${escapeHtml(marcaFinal.texto)}</span>
                 </a>
-                <nav class="hf-nav" aria-label="Navegación del ejecutor">
-                    <a href="./index.html" class="${paginaActiva === "dashboard" ? "active" : ""}">Mis Proyectos</a>
-                    <a href="./create-project.html" class="${paginaActiva === "create" ? "active" : ""}">Crear Proyecto</a>
+                <nav class="hf-nav" aria-label="${etiquetaNav}">
+                    ${enlacesNav}
                 </nav>
                 <div class="hf-wallet-bar">
                     <span class="hf-mode-pill ${pillClase}">${escapeHtml(pillTexto)}</span>

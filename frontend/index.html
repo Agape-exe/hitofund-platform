@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HitoFund · Financiamiento por hitos</title>
+    <link rel="stylesheet" href="./shared/styles/hitofund.css">
+    <link rel="stylesheet" href="./shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <section class="hf-hero">
+            <h1>Financia proyectos y paga solo por resultados</h1>
+            <p>
+                Tu aporte queda custodiado en un contrato en Ethereum Sepolia. El dinero se libera al
+                ejecutor únicamente cuando un verificador independiente aprueba cada avance. Si el
+                proyecto se detiene, recuperas el saldo que no se pagó.
+            </p>
+            <div class="hf-actions-row">
+                <a href="./catalog/index.html" class="hf-btn hf-btn-primary">Ver proyectos</a>
+                <a href="./funder/index.html" class="hf-btn hf-btn-secondary">Mis aportes</a>
+            </div>
+        </section>
+
+        <section class="hf-grid-kpi" aria-label="Resumen de la plataforma">
+            <article class="hf-card">
+                <div class="hf-kpi-label">Proyectos publicados</div>
+                <div class="hf-kpi-value" id="kpi-publicados">—</div>
+                <div class="hf-kpi-sub">Ya aceptados por su verificador</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Abiertos a financiación</div>
+                <div class="hf-kpi-value" id="kpi-financiando">—</div>
+                <div class="hf-kpi-sub">Puedes aportar hoy</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Total recaudado</div>
+                <div class="hf-kpi-value" id="kpi-recaudado">—</div>
+                <div class="hf-kpi-sub">Suma de todos los proyectos</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Pagado por resultados</div>
+                <div class="hf-kpi-value" id="kpi-pagado">—</div>
+                <div class="hf-kpi-sub">Liberado tras aprobar hitos</div>
+            </article>
+        </section>
+
+        <div id="inicio-alerta" class="hf-alert hf-alert-warning" hidden></div>
+
+        <section class="hf-feature-grid" aria-label="Accesos">
+            <article class="hf-card hf-feature">
+                <h2>Catálogo</h2>
+                <p>Explora los proyectos, filtra por categoría y revisa metas, hitos y plazos.</p>
+                <a class="hf-btn hf-btn-primary hf-btn-sm" href="./catalog/index.html">Abrir catálogo</a>
+            </article>
+            <article class="hf-card hf-feature">
+                <h2>Mis aportes</h2>
+                <p>Consulta lo que has financiado, tu historial y recupera tu saldo si corresponde.</p>
+                <a class="hf-btn hf-btn-primary hf-btn-sm" href="./funder/index.html">Ver mis aportes</a>
+            </article>
+            <article class="hf-card hf-feature">
+                <h2>Soy ejecutor</h2>
+                <p>Publica un proyecto, define sus hitos y presenta evidencias para cobrar.</p>
+                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="./executor/index.html">Panel del ejecutor</a>
+            </article>
+            <article class="hf-card hf-feature">
+                <h2>Soy verificador</h2>
+                <p>Acepta encargos y revisa las evidencias de cada hito.</p>
+                <a class="hf-btn hf-btn-secondary hf-btn-sm" href="./verifier/index.html" aria-disabled="true" tabindex="-1">Próximamente</a>
+            </article>
+        </section>
+
+        <section class="hf-card">
+            <h2 class="hf-section-title" style="margin-top: 0;">¿Cómo funciona?</h2>
+            <ol class="hf-steps">
+                <li>Un <strong>ejecutor</strong> publica el proyecto con su meta y sus hitos.</li>
+                <li>Un <strong>verificador</strong> acepta el encargo y se abre la financiación.</li>
+                <li>Los <strong>financiadores</strong> aportan tokens de prueba (<span class="hf-mono">htPEN</span>) hasta llegar a la meta.</li>
+                <li>El ejecutor entrega evidencia de cada hito; el verificador aprueba y el pago se libera solo.</li>
+                <li>Si algo falla, cada financiador retira lo que no se pagó.</li>
+            </ol>
+            <p class="hf-small hf-muted" style="margin-bottom: 0;">
+                Todo ocurre en la red de pruebas Sepolia: el token y el SepoliaETH no tienen valor real.
+            </p>
+        </section>
+    </main>
+
+    <script type="module" src="./catalog/js/inicio.js"></script>
+</body>
+</html>

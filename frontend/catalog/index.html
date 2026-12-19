@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catálogo de proyectos · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Catálogo de proyectos</h1>
+                <p class="hf-page-subtitle">
+                    Proyectos ya aceptados por su verificador. No necesitas billetera para explorarlos.
+                </p>
+            </div>
+            <div class="hf-actions-row">
+                <button type="button" id="btn-limpiar" class="hf-btn hf-btn-secondary hf-btn-sm">Limpiar filtros</button>
+            </div>
+        </div>
+
+        <section class="hf-form-section" style="padding: 0.9rem 1.15rem;">
+            <div class="hf-filter-bar">
+                <div class="hf-field">
+                    <label class="hf-label" for="filtro-categoria">Categoría</label>
+                    <select id="filtro-categoria" class="hf-select"></select>
+                </div>
+                <div class="hf-field">
+                    <label class="hf-label" for="filtro-estado">Estado</label>
+                    <select id="filtro-estado" class="hf-select"></select>
+                </div>
+                <div class="hf-field">
+                    <label class="hf-label" for="filtro-busqueda">Buscar por título</label>
+                    <input id="filtro-busqueda" class="hf-input" type="search" placeholder="Ej. Robot velocista...">
+                </div>
+            </div>
+        </section>
+
+        <div id="catalogo-alerta" class="hf-alert hf-alert-warning" hidden></div>
+        <p id="catalogo-conteo" class="hf-result-count" aria-live="polite"></p>
+        <section id="catalogo-lista" class="hf-projects-grid" aria-live="polite"></section>
+    </main>
+
+    <script type="module" src="./js/catalogo.js"></script>
+</body>
+</html>
