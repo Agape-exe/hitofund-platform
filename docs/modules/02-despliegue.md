@@ -12,6 +12,8 @@ Esta guía y las pruebas se prepararon el 16/12/2026 sobre `develop` (`9b383b5`)
 
 `tests/token/HitoFundToken_test.sol` y `tests/token/CuentaPruebaToken.sol` dependen de `contracts/token/HitoFundToken.sol`. Los demás contratos están en `contracts/core/HitoFund.sol` y `contracts/core/HitoFundTypes.sol`. Cargar los contratos del repositorio en un workspace independiente de Remix siguiendo la sección 4. Los SHA-256 pueden variar si Git convierte los finales de línea. Antes de desplegar, repetir las comprobaciones sobre el commit exacto acordado por el equipo.
 
+**Actualización posterior (`fix/02-nombre-token`):** el nombre del token cambió a `HitoFund Sol de Prueba`. Se mantienen el símbolo `htPEN`, los 6 decimales, el faucet y los permisos. Los SHA-256 y la revisión de la sección 2 corresponden a las copias originales. El nuevo resultado de las pruebas en Remix se registra en la sección 5; queda pendiente la evidencia de la configuración de compilación.
+
 ## 2. Revisión del token publicado
 
 | Elemento | Hallazgo de la lectura del código |
@@ -104,6 +106,8 @@ Referencias: [Solidity Compiler de Remix](https://remix-ide.readthedocs.io/en/la
 
 **Resultado capturado en Remix:** `tests/token/HitoFundToken_test.sol`, 12 aprobadas, 0 fallidas, tiempo 0,56 s. La captura muestra el resultado agregado; no identifica el commit, dependencia resuelta ni el detalle individual de cada ejecución. La tabla enumera los casos del archivo del repositorio.
 
+**Resultado posterior al cambio de nombre, según la nueva captura de Remix:** `tests/token/HitoFundToken_test.sol`, 12 aprobadas, 0 fallidas, tiempo 0,45 s. La captura muestra el resultado agregado y el caso de `transferFrom` sin allowance suficiente como aprobado. El Estudiante 2 indica que la ejecución corresponde al token renombrado a `HitoFund Sol de Prueba`. La captura por sí sola no muestra el nombre del token, el commit, la configuración de compilación, la versión resuelta de OpenZeppelin ni el detalle de los demás casos. El resultado anterior corresponde al token con el nombre `HitoFund Peso`.
+
 | Caso | Comprobación del archivo de prueba |
 |---|---|
 | `testMetadatosYDecimales` | Nombre, símbolo y 6 decimales. |
@@ -188,5 +192,6 @@ Referencias: [Contract Verification de Remix](https://remix-ide.readthedocs.io/e
 
 - Contratos publicados y comparados con las copias previas; coinciden al ignorar los finales de línea.
 - Capturas del Estudiante 2: 12 pruebas de token aprobadas, 0 fallidas (0,56 s) y HitoFund compilado con Solidity 0.8.30 y optimizador de 200 runs.
+- Nueva captura de Remix aportada tras el cambio de nombre: 12 pruebas aprobadas, 0 fallidas (0,45 s). La evidencia de la configuración de compilación y las dependencias resueltas de esta ejecución sigue pendiente.
 - Pendientes: comprobar los eventos, un segundo faucet después de transcurrir las 24 horas y sus límites, y el comportamiento de HitoFund en ejecución. Medir su tamaño optimizado exacto y confirmar la metadata y dependencias de compilación.
 - Acordar con el equipo las reglas de cancelación y los vencimientos de revisión. El despliegue, las direcciones oficiales, los bloques y los ABI completos generados por el compilador se registrarán en una tarea posterior.

@@ -473,7 +473,7 @@ struct Hito { string entregable; uint256 monto; uint256 fechaLimite; EstadoHito 
 ### HitoFundToken.sol
 
 ```solidity
-ERC20("HitoFund Peso", "htPEN"), decimals() = 6, Ownable
+ERC20("HitoFund Sol de Prueba", "htPEN"), decimals() = 6, Ownable
 uint256 public constant CANTIDAD_FAUCET = 5_000 * 10 ** 6;
 uint256 public constant ESPERA_FAUCET = 24 hours;
 mapping(address => uint256) public ultimoFaucet;

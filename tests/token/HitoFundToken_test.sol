@@ -20,7 +20,7 @@ contract HitoFundTokenTest {
     }
 
     function testMetadatosYDecimales() public {
-        Assert.equal(token.name(), "HitoFund Peso", "Nombre del token provisional");
+        Assert.equal(token.name(), "HitoFund Sol de Prueba", "Nombre del token incorrecto");
         Assert.equal(token.symbol(), "htPEN", "Simbolo incorrecto");
         Assert.equal(uint256(token.decimals()), uint256(6), "Deben ser seis decimales");
     }

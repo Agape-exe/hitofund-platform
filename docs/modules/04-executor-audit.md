@@ -29,6 +29,7 @@ Del análisis directo de `HitoFundTypes.sol`, `HitoFundToken.sol` y `HitoFund.so
 
 ### 2.1 Token (`HitoFundToken.sol`)
 - Nombre: `HitoFund Peso`, símbolo: `htPEN`.
+- Nota posterior a esta auditoría: el nombre cambió a `HitoFund Sol de Prueba` en `fix/02-nombre-token`; el símbolo y los decimales se mantienen.
 - Decimales: `6` (`1 htPEN = 1_000_000` unidades mínimas).
 - Todo manejo monetario en el frontend y adaptadores debe usar cadenas decimales o `BigInt` en unidades mínimas (6 decimales), nunca números de punto flotante (`Number`/`float`).
 
