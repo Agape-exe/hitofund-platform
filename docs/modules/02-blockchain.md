@@ -207,7 +207,7 @@ El contrato guarda el hash de los metadatos y de cada evidencia en un `bytes32`.
 0x98dca74ca8709f30b038f0821a7f0563de8a39516ee39e14b2b7b92dcf7ad449
 ```
 
-- Es el **SHA-256 de los bytes exactos del archivo**, tal como se sube a Drive. No se calcula sobre su texto reformateado, sobre el nombre del archivo ni sobre el enlace.
+- Es el **SHA-256 de los bytes exactos del archivo**, tal como se publica en GitHub Gist (metadatos) o se sube a Drive (evidencias). No se calcula sobre su texto reformateado, sobre el nombre del archivo ni sobre el enlace.
 - **Estudiante 4 (genera):** debe producirlo en minúsculas, con el prefijo `0x` y sin espacios. La interfaz acepta mayúsculas, pero las guarda en minúsculas. Un hash sin `0x`, más corto o más largo lanza `FORMATO_INVALIDO`. `HASH_CERO` (`0x000…0`) tiene formato válido, pero el contrato lo rechaza con `EVIDENCIA_HASH_VACIO` o `METADATOS_HASH_VACIO`.
 - **Estudiante 5 (compara):** descarga el archivo desde `hito.evidenciaURI`, calcula su SHA-256 con el mismo método y lo compara con `hito.evidenciaHash` usando `mismoHash(a, b)`, que no distingue mayúsculas.
 - Utilidades: `esHashValido(h)`, `normalizarHash(h)`, `mismoHash(a, b)` y la expresión `FORMATO_HASH`.
@@ -359,6 +359,8 @@ El adaptador implementa las funciones de billetera y red (`conectar`, `desconect
 - **Firma rechazada:** `FIRMA_RECHAZADA`.
 - **Desconectar** olvida la cuenta en esta app (clave `hitofund:billetera-desconectada` en `localStorage`). MetaMask sigue autorizando el sitio hasta que se quite desde la extensión.
 - **`escuchar('datos')`** avisa tras una transacción confirmada por el adaptador. Falta probarlo en Sepolia.
+- **Verificación de contratos.** Las lecturas y escrituras de saldo, estado del faucet y faucet validan el código del token en Sepolia, sus 6 decimales y su símbolo `htPEN`. Las operaciones de HitoFund, allowance y autorización comprueban además el código de HitoFund y que `HitoFund.token()` coincida con el token configurado. Se reutilizan las verificaciones exitosas para el mismo proveedor y direcciones, incluso entre operaciones concurrentes. Si fallan, se vuelven a comprobar en un intento posterior.
+- **Eventos de transacciones.** Se aceptan los eventos cuya dirección emisora coincide con el contrato que ejecutó la operación. Si una creación se confirma sin un evento `ProyectoCreado` válido, el adaptador lanza un error con el hash de la transacción. Debe verificarse su recibo en Etherscan antes de volver a publicar.
 - `obtenerEstadoTransaccion(hashTx)` consulta por hash el recibo o estado de una transacción, sin solicitar firma; se añadió para recuperar el estado de publicación del ejecutor.
 - La app nunca pide claves privadas ni frases de recuperación.
 
@@ -380,15 +382,25 @@ La migración del módulo 04 no agregó funciones a la interfaz ni cambió las r
 
 El detalle está en la sección 9 de `docs/modules/04-executor.md`.
 
-**Pendientes del equipo:**
-1. **Dónde publicar los metadatos.** La copia local solo existe en el navegador donde se creó el proyecto; las demás cuentas y equipos no la tienen. Y leer Google Drive con `fetch` no sirve tal como está. Comprobado el 16/12/2026 desde `http://127.0.0.1` con un identificador inexistente:
-   - el enlace `/file/d/<id>/view` devuelve la página HTML del visor (no el JSON, así que el hash no coincide);
-   - `/uc?export=download&id=<id>` y `drive.usercontent.google.com/download` los bloquea el navegador por CORS.
+**Publicación de los metadatos (decisión informada por el Estudiante 5).** La copia local solo existe en el navegador donde se creó el proyecto. Para que las demás cuentas y equipos puedan acceder al mismo archivo, se acordó publicar los metadatos en GitHub Gist:
 
-   No se probó con un archivo público real. Hay que elegir un lugar que sirva el archivo tal cual y permita CORS.
-2. **Lectura de metadatos en la interfaz.** El Estudiante 5 también la necesitará; hoy vive en el módulo 04.
-3. **Formato único de metadatos** (`criterio` frente a `criterioAceptacion`).
-4. **Enlace al explorador.** `Evento` no trae enlace y no hay una constante con la URL de Etherscan; el módulo 04 lo arma solo en modo blockchain.
+1. Descargar `hitofund-metadata.json` desde la pantalla de crear proyecto.
+2. Publicar el archivo descargado directamente, sin abrirlo ni editarlo, para conservar los bytes exactos del SHA-256 generado:
+
+   ```bash
+   gh gist create hitofund-metadata.json
+   ```
+
+3. Copiar la URL **Raw** del archivo (`https://gist.githubusercontent.com/...`) y registrarla en `metadatosURI` al crear el proyecto en el contrato.
+
+Usar únicamente datos ficticios en los metadatos. Las evidencias de los hitos siguen publicándose en Google Drive.
+
+La lectura de los metadatos desde un Gist real y la coincidencia de su SHA-256 **están pendientes de comprobación**. Las pruebas anteriores de Drive del 16/12/2026, con un identificador inexistente, devolvieron HTML del visor o bloqueos por CORS. No se probó un archivo público real de Drive.
+
+**Pendientes del equipo:**
+1. **Lectura de metadatos en la interfaz.** El Estudiante 5 también la necesitará; hoy vive en el módulo 04.
+2. **Formato único de metadatos** (`criterio` frente a `criterioAceptacion`).
+3. **Enlace al explorador.** `Evento` no trae enlace y no hay una constante con la URL de Etherscan; el módulo 04 lo arma solo en modo blockchain.
 
 ---
 
