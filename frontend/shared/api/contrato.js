@@ -30,7 +30,7 @@ export const RED_ESPERADA = Object.freeze({
 // ---------------------------------------------------------------------------
 
 export const TOKEN = Object.freeze({
-  nombre: 'HitoFund Peso',
+  nombre: 'HitoFund Sol de Prueba',
   simbolo: 'htPEN',
   /** decimals() = 6 → 1 htPEN = 1_000_000 unidades mínimas. */
   decimales: 6,

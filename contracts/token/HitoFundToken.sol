@@ -16,7 +16,7 @@ contract HitoFundToken is ERC20, Ownable {
 
     event FaucetUsado(address indexed cuenta, uint256 monto);
 
-    constructor() ERC20("HitoFund Peso", "htPEN") Ownable(msg.sender) {}
+    constructor() ERC20("HitoFund Sol de Prueba", "htPEN") Ownable(msg.sender) {}
 
     /// @notice 6 decimales: 1 htPEN = 1,000,000 unidades mínimas.
     function decimals() public pure override returns (uint8) {
