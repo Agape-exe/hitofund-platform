@@ -11,7 +11,7 @@ import {
 } from "../../frontend/shared/evidence/validation.js";
 import { comoHitoFundError } from "../../frontend/shared/api/errores.js";
 import { errorDeBilletera } from "../../frontend/shared/wallet/billetera.js";
-import { crearControladorPublicacion } from "../../frontend/executor/js/estado-publicacion.js";
+import { crearControladorPublicacion, ejecutarFlujoPublicacion } from "../../frontend/executor/js/estado-publicacion.js";
 import { parsearMontoToken } from "../../frontend/shared/evidence/money.js";
 // Interfaz común (Módulo 02). Las pruebas importan los adaptadores directamente, igual que
 // tests/blockchain/, para usar una simulación en memoria con el reloj fijo (sin localStorage).
@@ -349,14 +349,16 @@ test("NEW-01: máquina de estados de publicación ante rechazo, timeout RPC, sta
     assert.equal(enviosC2, 1);
     assert.equal(c2.obtenerEstado().txHash, HASH_TX);
 
-    // Consulta posterior del hash en historial sin provocar nueva publicación
-    const checkPendiente = await c2.consultarEstadoPendiente(async () => []);
+    // Consulta posterior del hash en recibo sin provocar nueva publicación
+    const checkPendiente = await c2.consultarEstadoPendiente(async () => ({ estado: "pendiente", status: null }));
     assert.equal(checkPendiente.encontrado, false);
     assert.equal(c2.puedeEnviar(), false);
 
-    const checkConfirmado = await c2.consultarEstadoPendiente(async () => [
-        { nombre: "ProyectoCreado", hashTx: HASH_TX, idProyecto: 7 }
-    ]);
+    const checkConfirmado = await c2.consultarEstadoPendiente(async () => ({
+        estado: "confirmada",
+        status: 1,
+        idProyecto: 7
+    }));
     assert.equal(checkConfirmado.encontrado, true);
     assert.equal(checkConfirmado.estado, "confirmada");
     assert.equal(checkConfirmado.proyectoId, 7);
@@ -388,4 +390,177 @@ test("NEW-01: máquina de estados de publicación ante rechazo, timeout RPC, sta
     assert.equal(res2.bloqueado, true);
     assert.equal(enviosC4, 1);
     assert.equal(c4.puedeEnviar(), false);
+});
+
+test("AUD-3-01: concurrencia durante obtenerCuenta(), ahoraCadena(), tx.wait() y errores sin sobrescribir UI", async () => {
+    const deferred = () => {
+        let resolve, reject;
+        const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+        return { promise, resolve, reject };
+    };
+
+    const crearUiMock = () => ({
+        bloqueos: 0,
+        confirmadas: 0,
+        inciertas: 0,
+        errores: 0,
+        validaciones: 0,
+        botonDeshabilitado: false,
+        ultimoEstado: "inicial"
+    });
+
+    const correr = (c, ui, overrides) => ejecutarFlujoPublicacion({
+        controlador: c,
+        obtenerCuenta: overrides.obtenerCuenta || (async () => EJECUTOR),
+        obtenerTiempo: overrides.obtenerTiempo || (async () => 1800000000),
+        validarYConfirmar: overrides.validarYConfirmar || (async () => ({ ok: true, datosProyecto: {}, hitos: [] })),
+        enviarTransaccion: overrides.enviarTransaccion || (async () => ({ id: 1, hash: "0x" + "aa".repeat(32) })),
+        onBloqueoInicial: () => { ui.bloqueos += 1; ui.botonDeshabilitado = true; },
+        onValidacionFallida: () => { ui.validaciones += 1; ui.botonDeshabilitado = false; },
+        onCanceladoUsuario: () => { ui.botonDeshabilitado = false; },
+        onConfirmada: async () => { ui.confirmadas += 1; ui.ultimoEstado = "confirmada"; },
+        onIncierta: () => { ui.inciertas += 1; ui.ultimoEstado = "incierta"; },
+        onErrorReintentable: () => { ui.errores += 1; ui.botonDeshabilitado = false; ui.ultimoEstado = "error"; }
+    });
+
+    // Prueba 1: Dos llamadas simultáneas mientras obtenerCuenta() está pendiente
+    const c1 = crearControladorPublicacion();
+    const ui1 = crearUiMock();
+    const dCuenta = deferred();
+    const p1 = correr(c1, ui1, { obtenerCuenta: () => dCuenta.promise });
+    const p2 = correr(c1, ui1, {}); // segunda llamada concurrente
+    assert.equal(ui1.bloqueos, 1);
+    assert.equal(ui1.botonDeshabilitado, true);
+    dCuenta.resolve(EJECUTOR);
+    const [r1a, r1b] = await Promise.all([p1, p2]);
+    assert.equal(r1a.estado, "confirmada");
+    assert.equal(r1b.bloqueado, true);
+    assert.equal(ui1.confirmadas, 1);
+    assert.equal(ui1.errores, 0);
+
+    // Prueba 2: Concurrencia durante ahoraCadena()
+    const c2 = crearControladorPublicacion();
+    const ui2 = crearUiMock();
+    const dTiempo = deferred();
+    const p2a = correr(c2, ui2, { obtenerTiempo: () => dTiempo.promise });
+    await new Promise((r) => setTimeout(r, 5));
+    const p2b = correr(c2, ui2, {});
+    dTiempo.resolve(1800000000);
+    const [r2a, r2b] = await Promise.all([p2a, p2b]);
+    assert.equal(r2a.estado, "confirmada");
+    assert.equal(r2b.bloqueado, true);
+    assert.equal(ui2.confirmadas, 1);
+
+    // Prueba 3 y 5: Concurrencia durante tx.wait() (la 2da llamada no libera el bloqueo ni sobrescribe UI)
+    const c3 = crearControladorPublicacion();
+    const ui3 = crearUiMock();
+    const dWait = deferred();
+    let txsEnviadas = 0;
+    const HASH3 = "0x" + "bb".repeat(32);
+    const p3a = correr(c3, ui3, {
+        enviarTransaccion: async (_d, _h, alEnviar) => {
+            txsEnviadas += 1;
+            alEnviar(HASH3);
+            return dWait.promise;
+        }
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    const p3b = correr(c3, ui3, {
+        obtenerCuenta: async () => { throw new Error("No debe ejecutarse"); }
+    });
+    const r3b = await p3b;
+    assert.equal(r3b.bloqueado, true);
+    assert.equal(ui3.errores, 0);
+    assert.equal(ui3.botonDeshabilitado, true);
+    dWait.resolve({ id: 42, hash: HASH3 });
+    const r3a = await p3a;
+    assert.equal(r3a.estado, "confirmada");
+    assert.equal(txsEnviadas, 1);
+    assert.equal(c3.obtenerEstado().txHash, HASH3);
+
+    // Prueba 4: Error de la primera operación antes del envío libera el bloqueo y permite reintentar
+    const c4 = crearControladorPublicacion();
+    const ui4 = crearUiMock();
+    const r4a = await correr(c4, ui4, {
+        enviarTransaccion: async () => { throw { codigo: "FIRMA_RECHAZADA", mensaje: "Rechazada" }; }
+    });
+    assert.equal(r4a.puedeReintentar, true);
+    assert.equal(ui4.botonDeshabilitado, false);
+    assert.equal(c4.puedeEnviar(), true);
+
+    // Prueba 6: Transacción incierta tras timeout de tx.wait() mantiene bloqueo y hash
+    const c5 = crearControladorPublicacion();
+    const ui5 = crearUiMock();
+    const r5 = await correr(c5, ui5, {
+        enviarTransaccion: async (_d, _h, alEnviar) => {
+            alEnviar(HASH3);
+            throw new Error("RPC timeout");
+        }
+    });
+    assert.equal(r5.estado, "incierta");
+    assert.equal(ui5.inciertas, 1);
+    assert.equal(ui5.botonDeshabilitado, true);
+    assert.equal(c5.obtenerEstado().txHash, HASH3);
+});
+
+test("AUD-3-02: Mock y controlador distinguen pendiente, status 1, status 0, desconocida, error RPC, red incorrecta y consultas repetidas", async () => {
+    const adapter = crearAdaptadorMock({ almacenamiento: almacenamientoEnMemoria(), ahoraReal: () => 1800000000 });
+    await adapter.simulacion.cambiarCuenta(EJECUTOR);
+    await adapter.conectar();
+    const historialAntes = await adapter.obtenerHistorial();
+
+    // Sin hash o hash inválido -> rechazado de forma segura
+    await assert.rejects(() => adapter.obtenerEstadoTransaccion(""), (e) => e.codigo === "FORMATO_INVALIDO");
+    await assert.rejects(() => adapter.obtenerEstadoTransaccion("0x123"), (e) => e.codigo === "FORMATO_INVALIDO");
+
+    const HASH_DEMO_TX = "0x" + "cc".repeat(32);
+
+    // 1. Pendiente -> continúa incierta
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, { estado: "pendiente", status: null, idProyecto: null });
+    const ctrl = crearControladorPublicacion();
+    await ctrl.publicar(async (alEnviar) => { alEnviar(HASH_DEMO_TX); throw new Error("timeout"); });
+    const resPend = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resPend.estado, "incierta");
+    assert.equal(ctrl.puedeEnviar(), false);
+
+    // 2. Desconocida (no encontrada) -> continúa incierta
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, { estado: "desconocida", status: null, idProyecto: null });
+    const resDesc = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resDesc.estado, "incierta");
+    assert.equal(ctrl.puedeEnviar(), false);
+
+    // 3. Error RPC -> continúa incierta
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, new Error("RPC down"));
+    const resErr = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resErr.estado, "incierta");
+    assert.equal(ctrl.puedeEnviar(), false);
+
+    // 4. Red incorrecta -> continúa incierta
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, null);
+    await adapter.simulacion.simularRed(1);
+    const resRed = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resRed.estado, "incierta");
+    assert.equal(resRed.error.codigo, "RED_INCORRECTA");
+    assert.equal(ctrl.puedeEnviar(), false);
+    await adapter.simulacion.simularRed(11155111);
+
+    // 5. Consulta repetida con recibo status 1 -> confirmada sin generar otra publicación
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, { estado: "confirmada", status: 1, idProyecto: 8 });
+    const resOk = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resOk.estado, "confirmada");
+    assert.equal(resOk.proyectoId, 8);
+    assert.equal(ctrl.puedeEnviar(), false);
+
+    // 6. Recibo status 0 -> revertida y permite reintento seguro
+    const ctrl2 = crearControladorPublicacion();
+    await ctrl2.publicar(async (alEnviar) => { alEnviar(HASH_DEMO_TX); throw new Error("timeout"); });
+    adapter.simulacion.simularEstadoTransaccion(HASH_DEMO_TX, { estado: "revertida", status: 0, idProyecto: null });
+    const resRev = await ctrl2.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resRev.estado, "revertida");
+    assert.equal(resRev.puedeReintentar, true);
+    assert.equal(ctrl2.puedeEnviar(), true);
+
+    // La consulta directa no alteró proyectos ni historial
+    const historialDespues = await adapter.obtenerHistorial();
+    assert.equal(historialDespues.length, historialAntes.length);
 });

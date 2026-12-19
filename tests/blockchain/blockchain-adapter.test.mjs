@@ -447,3 +447,73 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
     const resReemb = await api.retirarReembolso(1);
     assert.equal(resReemb.monto, 500_000000n);
 });
+
+test("AUD-3-02: obtenerEstadoTransaccion en adaptador blockchain distingue pendiente, status 1, status 0, no encontrada, RPC y red", async () => {
+    const prov = crearProveedorMock();
+    let reciboSimulado = null;
+    let txSimulada = null;
+    let errorRpc = null;
+
+    class TxInterface {
+        parseLog(log) { return log._parsed ?? null; }
+    }
+    class TxProvider {
+        async getTransactionReceipt() {
+            if (errorRpc) throw errorRpc;
+            return reciboSimulado;
+        }
+        async getTransaction() {
+            if (errorRpc) throw errorRpc;
+            return txSimulada;
+        }
+    }
+
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: class {}, Interface: TxInterface }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
+    });
+
+    // Hash vacío o inválido
+    await assert.rejects(() => api.obtenerEstadoTransaccion(""), (e) => e.codigo === "FORMATO_INVALIDO");
+    await assert.rejects(() => api.obtenerEstadoTransaccion("0x123"), (e) => e.codigo === "FORMATO_INVALIDO");
+
+    // Pendiente (sin recibo, tx presente)
+    reciboSimulado = null;
+    txSimulada = { hash: TX_HASH };
+    const rPend = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rPend.estado, "pendiente");
+    assert.equal(rPend.status, null);
+
+    // No encontrada (sin recibo ni tx)
+    txSimulada = null;
+    const rDesc = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rDesc.estado, "desconocida");
+
+    // Confirmada status === 1 con evento ProyectoCreado
+    reciboSimulado = {
+        status: 1,
+        blockNumber: 55,
+        logs: [{ _parsed: { name: "ProyectoCreado", args: { id: 12n } } }]
+    };
+    const rOk = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rOk.estado, "confirmada");
+    assert.equal(rOk.status, 1);
+    assert.equal(rOk.idProyecto, 12);
+
+    // Revertida status === 0
+    reciboSimulado = { status: 0, blockNumber: 56, logs: [] };
+    const rRev = await api.obtenerEstadoTransaccion(TX_HASH);
+    assert.equal(rRev.estado, "revertida");
+    assert.equal(rRev.status, 0);
+
+    // Error RPC
+    errorRpc = new Error("RPC timeout");
+    await assert.rejects(() => api.obtenerEstadoTransaccion(TX_HASH), /RPC timeout/);
+    errorRpc = null;
+
+    // Red incorrecta
+    prov.chainId = "0x1";
+    await assert.rejects(() => api.obtenerEstadoTransaccion(TX_HASH), (e) => e.codigo === "RED_INCORRECTA");
+});

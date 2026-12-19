@@ -81,6 +81,24 @@ Se atendieron las **12 observaciones técnicas** (`1` a `11`, incluyendo `6B`) d
 
 ---
 
-## 6. Dictamen
+## 6. Addendum — Corrección de Hallazgos `AUD-3-01`, `AUD-3-02` y `AUD-3-03` (Tercera Auditoría PR #8)
 
-**APROBADO** — Las observaciones 1–11 y los hallazgos `NEW-01`, `NEW-02` y `NEW-03` quedaron resueltos, cubiertos por **32/32 pruebas automatizadas** y listos en `fix/04-executor-review` (PR #8).
+### AUD-3-01 — Exclusión mutua síncrona en `manejarPublicacion()`
+- **Causa raíz:** `manejarPublicacion()` ejecutaba `await api.obtenerCuenta()` y `await ahoraCadena()` antes de deshabilitar `btnPublish` y antes de que `controladorPublicacion.publicar()` cambiara el estado a `'enviando'`, permitiendo que una segunda llamada concurrente modificara el recibo pendiente y reactivara el botón.
+- **Solución:** Se añadió `iniciarFlujo()` / `cancelarFlujoPrevio()` y `ejecutarFlujoPublicacion()` en `frontend/executor/js/estado-publicacion.js`. Al entrar en `manejarPublicacion()`, `iniciarFlujo()` transiciona síncronamente `'inicial' -> 'validando'` y deshabilita `btnPublish` **antes del primer `await`**. Cualquier llamada concurrente recibe `{ bloqueado: true }` y retorna de inmediato sin tocar la interfaz ni el estado de la primera operación.
+- **Pruebas:** 6 escenarios de concurrencia verificados (llamadas simultáneas durante `obtenerCuenta()`, `ahoraCadena()`, `tx.wait()`, error previo al envío, error de segunda llamada y timeout incierto).
+
+### AUD-3-02 — Consulta real de recibos (`obtenerEstadoTransaccion(hashTx)`)
+- **Diferencia clave:** A diferencia de `obtenerHistorial` (que solo lee eventos emitidos y no distingue transacciones pendientes, desconocidas o revertidas `status === 0`), `obtenerEstadoTransaccion(hashTx)` en `adaptador-blockchain.js` consulta `provider.getTransactionReceipt(hash)` y `provider.getTransaction(hash)` en modo de solo lectura (sin `Signer` ni firma de MetaMask).
+- **Estados manejados:**
+  - `'confirmada'` (`status === 1`): extrae `idProyecto` de `ProyectoCreado`, muestra recibo y mantiene bloqueado el botón.
+  - `'revertida'` (`status === 0`): limpia el intento fallido y habilita reintento seguro.
+  - `'pendiente'` / `'desconocida'` / error RPC / `RED_INCORRECTA`: conserva el estado `'incierta'` y `txHash`, manteniendo bloqueado el botón de publicación.
+- **Compatibilidad:** Implementado tanto en `adaptador-blockchain.js` como en `adaptador-mock.js` (con `simulacion.simularEstadoTransaccion()`), preservando los 33 métodos de `METODOS_API` sin romper `tests/blockchain/pruebas-mock.js`.
+- **Pruebas:** 10 escenarios cubiertos en `executor-flow.test.mjs` y `blockchain-adapter.test.mjs`.
+
+### AUD-3-03 — Limitación al recargar la página (Informativo)
+- El estado `'incierta'` y `txHash` residen únicamente en memoria; si el usuario recarga `create-project.html` mientras una transacción sigue pendiente en mempool, perderá la referencia visual en esa pestaña aunque la transacción siga viva en blockchain. Se propone como mejora futura persistir `txHash` pendiente en `sessionStorage` asociado a la cuenta y red para reanudar la consulta de recibo al recargar.
+
+### Resultados finales de pruebas (`node --test`)
+- `tests/evidence/hash-and-metadata.test.mjs` + `tests/executor/executor-flow.test.mjs` + `tests/blockchain/blockchain-adapter.test.mjs`: **35/35 aprobadas** (`pass 35, fail 0`, `skipped 0`), `git diff --check` sin errores. Sin transacciones reales en Sepolia.

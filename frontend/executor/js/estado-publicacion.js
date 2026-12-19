@@ -1,11 +1,12 @@
 /**
- * Máquina de estados para la publicación de proyectos (NEW-01).
+ * Máquina de estados para la publicación de proyectos (NEW-01 + AUD-3-01 + AUD-3-02).
  *
- * Distingue explícitamente:
- * - 'inicial':    listo para publicar.
- * - 'enviando':   envío en curso (bloquea doble clic).
- * - 'incierta':   transacción emitida (`txHash` recibido), pero `tx.wait()` falló por timeout/RPC.
- *                 Conserva `txHash` y bloquea nuevos envíos para evitar duplicados.
+ * Estados posibles:
+ * - 'inicial':    listo para iniciar publicación.
+ * - 'validando':  flujo de validación/confirmación en curso (reserva síncrona antes de cualquier await).
+ * - 'enviando':   envío de transacción en curso (bloquea doble clic y concurrencia).
+ * - 'incierta':   transacción emitida (`txHash` recibido), pero confirmación aún no verificada
+ *                 (timeout/RPC). Conserva `txHash` y bloquea nuevos envíos.
  * - 'confirmada': transacción confirmada con `status === 1` (`proyectoId` asignado).
  */
 
@@ -38,11 +39,30 @@ export function crearControladorPublicacion() {
         },
 
         /**
+         * Reserva síncronamente el flujo antes de cualquier `await` (validaciones, reloj, confirm).
+         * @returns {boolean} true si esta llamada obtuvo el control exclusivo.
+         */
+        iniciarFlujo() {
+            if (estado !== "inicial") return false;
+            estado = "validando";
+            return true;
+        },
+
+        /**
+         * Libera el flujo únicamente si aún estaba en 'validando' (antes de enviar transacción).
+         */
+        cancelarFlujoPrevio() {
+            if (estado === "validando") {
+                estado = "inicial";
+            }
+        },
+
+        /**
          * Ejecuta la publicación protegiendo contra doble clic y timeouts posteriores al envío.
          * @param {(alEnviar: (hash: string) => void) => Promise<{ id: number, hash?: string, enlaceExplorador?: string|null }>} enviarFn
          */
         async publicar(enviarFn) {
-            if (estado !== "inicial") {
+            if (estado !== "inicial" && estado !== "validando") {
                 return { bloqueado: true, estado, txHash, proyectoId };
             }
 
@@ -90,32 +110,120 @@ export function crearControladorPublicacion() {
         },
 
         /**
-         * Consulta de solo lectura por `txHash` cuando el estado es 'incierta'.
-         * Nunca envía una nueva transacción.
-         * @param {(filtro: { cuenta?: string }) => Promise<Array<{ nombre: string, hashTx: string, idProyecto: number|null }>>} obtenerHistorialFn
-         * @param {string} [cuenta]
+         * Consulta de solo lectura del recibo/estado real de `txHash` cuando el estado es 'incierta'.
+         * Nunca envía una nueva transacción ni solicita firma.
+         *
+         * @param {(hash: string) => Promise<{ estado: 'pendiente'|'confirmada'|'revertida'|'desconocida', status: number|null, idProyecto?: number|null }>} obtenerEstadoTxFn
          */
-        async consultarEstadoPendiente(obtenerHistorialFn, cuenta) {
+        async consultarEstadoPendiente(obtenerEstadoTxFn) {
             if (estado !== "incierta" || !txHash) {
-                return { encontrado: false, estado, txHash, proyectoId };
+                return { encontrado: false, estado, txHash, proyectoId, puedeReintentar: false };
             }
             try {
-                const eventos = await obtenerHistorialFn(cuenta ? { cuenta } : {});
-                const ev = (eventos || []).find(
-                    (e) =>
-                        e.nombre === "ProyectoCreado" &&
-                        typeof e.hashTx === "string" &&
-                        e.hashTx.toLowerCase() === txHash.toLowerCase()
-                );
-                if (ev) {
+                const res = await obtenerEstadoTxFn(txHash);
+                if (res?.estado === "confirmada" && Number(res.status) === 1) {
                     estado = "confirmada";
-                    proyectoId = ev.idProyecto;
-                    return { encontrado: true, estado, txHash, proyectoId };
+                    proyectoId = res.idProyecto ?? proyectoId;
+                    return {
+                        encontrado: true,
+                        estado: "confirmada",
+                        txHash,
+                        proyectoId,
+                        puedeReintentar: false
+                    };
                 }
-            } catch {
-                // Si el RPC sigue fallando, se conserva el estado 'incierta' y el txHash
+                if (res?.estado === "revertida" && Number(res.status) === 0) {
+                    const hashFallido = txHash;
+                    estado = "inicial";
+                    txHash = null;
+                    proyectoId = null;
+                    return {
+                        encontrado: true,
+                        estado: "revertida",
+                        txHash: hashFallido,
+                        proyectoId: null,
+                        puedeReintentar: true
+                    };
+                }
+                // 'pendiente' o 'desconocida': mantener estado 'incierta' y txHash
+                return {
+                    encontrado: false,
+                    estado: "incierta",
+                    estadoTx: res?.estado || "desconocida",
+                    txHash,
+                    proyectoId,
+                    puedeReintentar: false
+                };
+            } catch (error) {
+                // Error RPC o RED_INCORRECTA: mantener estado 'incierta' y txHash
+                return {
+                    encontrado: false,
+                    estado: "incierta",
+                    txHash,
+                    proyectoId,
+                    puedeReintentar: false,
+                    error
+                };
             }
-            return { encontrado: false, estado, txHash, proyectoId };
         }
     };
+}
+
+/**
+ * Coordina el flujo completo de publicación asegurando exclusión mutua síncrona
+ * antes de cualquier `await` (obtenerCuenta, ahoraCadena, confirm, enviarTx).
+ */
+export async function ejecutarFlujoPublicacion({
+    controlador,
+    obtenerCuenta,
+    obtenerTiempo,
+    validarYConfirmar,
+    enviarTransaccion,
+    onBloqueoInicial,
+    onValidacionFallida,
+    onCanceladoUsuario,
+    onConfirmada,
+    onIncierta,
+    onErrorReintentable
+}) {
+    if (!controlador.iniciarFlujo()) {
+        return { bloqueado: true, estado: controlador.obtenerEstado().estado };
+    }
+
+    onBloqueoInicial();
+
+    try {
+        const cuenta = await obtenerCuenta();
+        const ahora = await obtenerTiempo();
+        const prep = await validarYConfirmar(cuenta, ahora);
+        if (!prep.ok) {
+            controlador.cancelarFlujoPrevio();
+            if (prep.motivo === "cancelado") {
+                onCanceladoUsuario();
+                return { bloqueado: false, cancelado: true, estado: "inicial" };
+            }
+            onValidacionFallida(prep.errores || [], prep.erroresPorCampo || {});
+            return { bloqueado: false, valido: false, estado: "inicial" };
+        }
+
+        const resPub = await controlador.publicar((alEnviar) =>
+            enviarTransaccion(prep.datosProyecto, prep.hitos, alEnviar)
+        );
+        if (resPub.bloqueado) {
+            return { bloqueado: true, estado: resPub.estado };
+        }
+
+        if (resPub.estado === "confirmada") {
+            await onConfirmada(resPub);
+        } else if (resPub.estado === "incierta") {
+            onIncierta(resPub, cuenta);
+        } else {
+            onErrorReintentable(resPub);
+        }
+        return resPub;
+    } catch (error) {
+        controlador.cancelarFlujoPrevio();
+        onErrorReintentable({ estado: "inicial", puedeReintentar: true, error });
+        return { bloqueado: false, estado: "inicial", puedeReintentar: true, error };
+    }
 }

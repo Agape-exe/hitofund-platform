@@ -625,6 +625,66 @@ export function crearAdaptadorBlockchain(opciones = {}) {
       }
     },
 
+    /**
+     * Consulta de solo lectura del estado/recibo de una transacción por su hash.
+     * Nunca envía transacciones ni solicita firma de MetaMask.
+     * @param {string} hashTx
+     */
+    async obtenerEstadoTransaccion(hashTx) {
+      const hashNorm = normalizarHash(hashTx);
+      const eip1193 = obtenerProveedor();
+      if (eip1193) {
+        const cid = await chainIdActual();
+        if (cid !== RED_ESPERADA.chainId) {
+          throw errorPropio('RED_INCORRECTA');
+        }
+      }
+      try {
+        const { Interface } = await ethers();
+        const prov = await providerLectura();
+        const receipt = await prov.getTransactionReceipt(hashNorm);
+        if (receipt) {
+          if (Number(receipt.status) === 1) {
+            let idProyecto = null;
+            const iface = new Interface(ABI_HITOFUND);
+            for (const log of receipt.logs || []) {
+              try {
+                const parsed = iface.parseLog(log);
+                if (parsed?.name === 'ProyectoCreado') {
+                  idProyecto = Number(parsed.args?.id ?? parsed.args?.[0]);
+                  break;
+                }
+              } catch {
+                // Log de otro contrato
+              }
+            }
+            return {
+              estado: 'confirmada',
+              status: 1,
+              bloque: Number(receipt.blockNumber),
+              idProyecto,
+              hash: hashNorm,
+            };
+          }
+          return {
+            estado: 'revertida',
+            status: 0,
+            bloque: Number(receipt.blockNumber),
+            idProyecto: null,
+            hash: hashNorm,
+          };
+        }
+
+        const tx = await prov.getTransaction(hashNorm);
+        if (tx) {
+          return { estado: 'pendiente', status: null, bloque: null, idProyecto: null, hash: hashNorm };
+        }
+        return { estado: 'desconocida', status: null, bloque: null, idProyecto: null, hash: hashNorm };
+      } catch (error) {
+        throw traducirError(error);
+      }
+    },
+
     // — Escrituras de HitoFund —
     async crearProyecto(datos, hitos, opcionesTx) {
       exigirDireccionContrato('hitoFund');

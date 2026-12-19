@@ -84,6 +84,8 @@ export function crearAdaptadorMock(opciones = {}) {
   /** @type {Record<string, Set<Function>>} */
   const oyentes = { cuenta: new Set(), red: new Set(), datos: new Set() };
   let rechazarFirma = false;
+  /** @type {Map<string, any>} */
+  const estadosTxSimulados = new Map();
   /** @type {Promise<unknown>} */
   let cola = Promise.resolve();
   let motor = new MotorHitoFund(cargar(), { ahoraReal });
@@ -496,6 +498,49 @@ export function crearAdaptadorMock(opciones = {}) {
       rechazarSiguienteFirma() {
         rechazarFirma = true;
       },
+
+      /** Configura un estado simulado ('pendiente'|'confirmada'|'revertida'|'desconocida'|Error) para pruebas de AUD-3-02. */
+      simularEstadoTransaccion(hashTx, estadoSimulado) {
+        const clave = String(hashTx || '').trim().toLowerCase();
+        if (!clave) return;
+        if (estadoSimulado === null) {
+          estadosTxSimulados.delete(clave);
+        } else {
+          estadosTxSimulados.set(clave, estadoSimulado);
+        }
+      },
+    },
+
+    /** Consulta de solo lectura del estado de una transacción en el mock. */
+    async obtenerEstadoTransaccion(hashTx) {
+      if (typeof hashTx !== 'string' || !hashTx.trim()) {
+        throw errorPropio('FORMATO_INVALIDO', 'El hash de transacción es obligatorio.');
+      }
+      const hashLimpio = hashTx.trim().toLowerCase();
+      const esHashValidoMock = /^mock-tx-\d+$/.test(hashLimpio) || /^0x[0-9a-f]{64}$/.test(hashLimpio);
+      if (!esHashValidoMock) {
+        throw errorPropio('FORMATO_INVALIDO', 'Formato de hash de transacción inválido.');
+      }
+      if (sim().chainId !== RED_ESPERADA.chainId) {
+        throw errorPropio('RED_INCORRECTA');
+      }
+      if (estadosTxSimulados.has(hashLimpio)) {
+        const simRes = estadosTxSimulados.get(hashLimpio);
+        if (simRes instanceof Error) throw simRes;
+        return { ...simRes, hash: hashLimpio };
+      }
+      const eventosTx = motor.e.eventos.filter((/** @type {any} */ ev) => String(ev.hashTx).toLowerCase() === hashLimpio);
+      if (eventosTx.length > 0) {
+        const evCreado = eventosTx.find((/** @type {any} */ ev) => ev.nombre === 'ProyectoCreado');
+        return {
+          estado: 'confirmada',
+          status: 1,
+          bloque: eventosTx[0].bloque,
+          idProyecto: evCreado?.idProyecto ?? null,
+          hash: hashLimpio,
+        };
+      }
+      return { estado: 'desconocida', status: null, bloque: null, idProyecto: null, hash: hashLimpio };
     },
   };
 
