@@ -35,7 +35,7 @@ function crearProveedorMock({ chainId = "0xaa36a7", cuentas = [EJECUTOR] } = {})
     };
 }
 
-function crearEthersMock({ modoFallo = null, logsCreacion, alConsultarTotal = () => {} } = {}) {
+function crearEthersMock({ modoFallo = null, logsCreacion, logsApproval = [], alConsultarTotal = () => {} } = {}) {
     class FakeInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
@@ -110,6 +110,7 @@ function crearEthersMock({ modoFallo = null, logsCreacion, alConsultarTotal = ()
                     blockNumber: 12346,
                     hash: TX_HASH,
                     logs: [{
+                        address: CONTRATO_DEMO,
                         _parsed: {
                             name: "EvidenciaPresentada",
                             args: { id: 1n, indiceHito: 0n, enlace: "https://drive.google.com/file/d/ev/view", hash: HASH_DEMO, intento: 1n }
@@ -117,6 +118,9 @@ function crearEthersMock({ modoFallo = null, logsCreacion, alConsultarTotal = ()
                     }]
                 })
             };
+        }
+        async approve() {
+            return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 12347, hash: TX_HASH, logs: logsApproval }) };
         }
     }
     return async () => ({
@@ -157,6 +161,31 @@ test("Riesgo 1: crearProyecto conserva el hash si el recibo confirmado carece de
     });
     assert.equal(hashEnviado, TX_HASH);
     assert.equal(consultasTotal, 0);
+});
+
+test("Riesgo 2: ejecutarTx solo interpreta eventos del contrato correspondiente, sin distinguir mayúsculas", async () => {
+    const prov = crearProveedorMock();
+    const OTRO_CONTRATO = "0x9999999999999999999999999999999999999999";
+    const logCreacion = (address, id) => ({ address, _parsed: { name: "ProyectoCreado", args: { id } } });
+    const logApproval = (address, value) => ({ address, _parsed: { name: "Approval", args: { value } } });
+    const mayusculas = (dir) => "0x" + dir.slice(2).toUpperCase();
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({
+            logsCreacion: [logCreacion(OTRO_CONTRATO, 99n), logCreacion(TOKEN_DEMO, 98n),
+                logCreacion(undefined, 97n), logCreacion(mayusculas(CONTRATO_DEMO), 7n)],
+            logsApproval: [logApproval(CONTRATO_DEMO, 99n), logApproval(OTRO_CONTRATO, 98n),
+                logApproval("malformada", 97n), logApproval(mayusculas(TOKEN_DEMO), 25n)]
+        }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO }
+    });
+
+    const creacion = await api.crearProyecto(DATOS_CREACION, HITOS_CREACION);
+    assert.equal(creacion.id, 7);
+    assert.deepEqual(creacion.eventos.map((e) => e.datos.id), [7]);
+    const autorizacion = await api.autorizarTokens(25n);
+    assert.deepEqual(autorizacion.eventos.map((e) => e.datos.value), [25n]);
 });
 
 test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO sin simular éxito", async () => {
@@ -450,7 +479,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 2, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "AporteRealizado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n, recaudado: 500_000000n } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "AporteRealizado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n, recaudado: 500_000000n } } }]
                 })
             };
         }
@@ -459,7 +488,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 3, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "HitoAprobado", args: { id: 1n, indiceHito: 0n, monto: 500_000000n, ejecutor: EJECUTOR } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "HitoAprobado", args: { id: 1n, indiceHito: 0n, monto: 500_000000n, ejecutor: EJECUTOR } } }]
                 })
             };
         }
@@ -470,7 +499,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 6, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "ReembolsoRetirado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ReembolsoRetirado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n } } }]
                 })
             };
         }

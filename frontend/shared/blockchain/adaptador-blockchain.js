@@ -246,6 +246,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
    */
   async function ejecutarTx(enviarFn, contratoNombre, opcionesTx) {
     try {
+      const direccionEmisora = exigirDireccionContrato(contratoNombre === 'HitoFund' ? 'hitoFund' : 'token');
       const { Interface } = await ethers();
       const iface = new Interface(contratoNombre === 'HitoFund' ? ABI_HITOFUND : ABI_TOKEN);
       const tx = await enviarFn();
@@ -267,13 +268,14 @@ export function crearAdaptadorBlockchain(opciones = {}) {
       /** @type {import('../api/interfaz.js').Evento[]} */
       const eventos = [];
       for (const log of receipt.logs || []) {
+        if (!esDireccionValida(log?.address) || !mismaDireccion(log.address, direccionEmisora)) continue;
         try {
           const parsed = iface.parseLog(log);
           if (parsed && EVENTOS[contratoNombre]?.[parsed.name]) {
             eventos.push(normalizarEvento(parsed, contratoNombre, Number(receipt.blockNumber), timestamp, receipt.hash));
           }
         } catch {
-          // Log perteneciente a otro contrato
+          // Log malformado o no decodificable
         }
       }
       const resultado = {
