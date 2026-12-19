@@ -23,7 +23,7 @@ let lectura = 0;
 function bloqueSituacion({ proyecto, hitos, situacion }, ahora) {
     if (!situacion.aviso) return "";
     const revisar = hayHitoEnRevision(proyecto, hitos)
-        ? `<div style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-primary hf-btn-sm" href="./review.html?id=${proyecto.id}">Revisar hito</a></div>`
+        ? `<div style="margin-top: 0.5rem;"><a class="hf-btn hf-btn-primary hf-btn-sm" href="./review.html?id=${proyecto.id}">${ahora > situacion.limite ? "Ver la entrega" : "Revisar hito"}</a></div>`
         : "";
     return `
         <div class="hf-small" style="border-top: 1px solid var(--border); padding-top: 0.7rem;">
