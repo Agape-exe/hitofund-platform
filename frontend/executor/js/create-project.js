@@ -1,4 +1,4 @@
-import { api, CATEGORIAS, ETIQUETAS_CATEGORIA } from "../../shared/api/index.js";
+import { api, comoHitoFundError, CATEGORIAS, ETIQUETAS_CATEGORIA } from "../../shared/api/index.js";
 import {
     construirMetadatosProyecto,
     generarMetadatosYHash
@@ -13,8 +13,11 @@ import {
     MIN_HITOS,
     aTimestampSegundos,
     validarEnlaceDrive,
-    validarProyectoYHitos
+    validarProyectoYHitos,
+    debeInvalidarMetadatosPorCuenta,
+    construirConfirmacionProyecto
 } from "../../shared/evidence/validation.js";
+import { escapeHtml } from "../../shared/evidence/html.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import { ahoraCadena, guardarCopiaMetadatos, enlaceTransaccion } from "./interfaz-ejecutor.js";
 
@@ -24,16 +27,10 @@ function toLocalDatetimeInput(unixSeconds) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
-
 let hitosState = [];
-let metadataCongelada = null; // { jsonExacto, hash, tamanoBytes }
+let metadataCongelada = null; // { jsonExacto, hash, tamanoBytes, ejecutorDireccion }
+let publicando = false;
+let proyectoPublicado = false;
 
 function invalidarMetadatos() {
     if (!metadataCongelada) return;
@@ -202,8 +199,8 @@ async function cargarEjemploRobotVelocista() {
     document.getElementById("fechaLimiteAceptacion").value = toLocalDatetimeInput(ahora + 3 * dia);
     document.getElementById("fechaLimiteFinanciacion").value = toLocalDatetimeInput(ahora + 10 * dia);
     document.getElementById("plazoRevisionDias").value = "5";
-    document.getElementById("ejecutorNombre").value = "Equipo Robótica Demo";
-    document.getElementById("ejecutorOrganizacion").value = "Universidad Demo";
+    document.getElementById("ejecutorNombre").value = "Equipo Robótica Ejemplo";
+    document.getElementById("ejecutorOrganizacion").value = "Universidad Ejemplo";
 
     hitosState = [
         {
@@ -264,7 +261,11 @@ async function manejarGenerarMetadatos() {
         }))
     });
 
-    metadataCongelada = await generarMetadatosYHash(metaObj);
+    const metaGen = await generarMetadatosYHash(metaObj);
+    metadataCongelada = {
+        ...metaGen,
+        ejecutorDireccion: String(cuenta).trim().toLowerCase()
+    };
 
     document.getElementById("metadata-hash-output").textContent = metadataCongelada.hash;
     document.getElementById("metadata-bytes-output").textContent = String(metadataCongelada.tamanoBytes);
@@ -288,6 +289,7 @@ function manejarDescargarMetadatos() {
 
 async function manejarPublicacion(e) {
     e.preventDefault();
+    if (publicando || proyectoPublicado) return;
     limpiarErroresUI();
 
     const cuenta = await api.obtenerCuenta();
@@ -297,7 +299,10 @@ async function manejarPublicacion(e) {
     const errores = [...validacion.errores];
     const erroresPorCampo = { ...validacion.erroresPorCampo };
 
-    if (!metadataCongelada) {
+    if (debeInvalidarMetadatosPorCuenta(metadataCongelada, cuenta)) {
+        invalidarMetadatos();
+        errores.push("La cuenta conectada cambió. Regenera los metadatos JSON y su hash SHA-256 con la cuenta actual.");
+    } else if (!metadataCongelada) {
         errores.push("Debes generar los metadatos JSON y su huella SHA-256 antes de publicar.");
     }
 
@@ -313,14 +318,19 @@ async function manejarPublicacion(e) {
         return;
     }
 
-    const confirmar = window.confirm(
-        `¿Confirmas publicar "${datos.titulo.trim()}" con meta ${datos.meta} htPEN y ${hitosState.length} hitos?\n` +
-        `Hash de metadatos: ${metadataCongelada.hash}`
-    );
+    const textoConfirmacion = construirConfirmacionProyecto(
+        datos.titulo,
+        datos.meta,
+        hitosState,
+        metadataCongelada.hash
+    ) + (resEnlace.advertencia ? `\n\nAVISO: ${resEnlace.advertencia}` : "");
+
+    const confirmar = window.confirm(textoConfirmacion);
     if (!confirmar) return;
 
     const btnPublish = document.getElementById("btn-publish");
     const textoOriginal = btnPublish.innerHTML;
+    publicando = true;
     btnPublish.disabled = true;
     btnPublish.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
 
@@ -359,6 +369,7 @@ async function manejarPublicacion(e) {
         });
         // Copia local del JSON exacto, por su hash, para mostrar descripción y criterios en el detalle.
         guardarCopiaMetadatos(metadataCongelada.hash, metadataCongelada.jsonExacto);
+        proyectoPublicado = true;
         receiptEl.className = "hf-alert hf-alert-success";
         receiptEl.hidden = false;
         receiptEl.innerHTML = `
@@ -370,19 +381,33 @@ async function manejarPublicacion(e) {
                 ${resultado.enlaceExplorador ? `<a class="hf-btn hf-btn-secondary hf-btn-sm" href="${escapeHtml(resultado.enlaceExplorador)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : ""}
             </div>
         `;
+        document.getElementById("create-project-form").reset();
+        invalidarMetadatos();
+        hitosState = [];
+        renderizarHitos();
+        await sincronizarCuentaUI();
+        btnPublish.disabled = true;
+        btnPublish.textContent = "Proyecto publicado";
         receiptEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (err) {
+        console.error("[HitoFund]", err);
         document.getElementById("publish-receipt").hidden = true;
-        mostrarErroresUI([err.message || "Error al publicar el proyecto."], {});
+        mostrarErroresUI([comoHitoFundError(err).mensaje], {});
     } finally {
-        btnPublish.disabled = false;
-        btnPublish.innerHTML = textoOriginal;
+        publicando = false;
+        if (!proyectoPublicado) {
+            btnPublish.disabled = false;
+            btnPublish.innerHTML = textoOriginal;
+        }
     }
 }
 
 async function sincronizarCuentaUI() {
     const cuenta = await api.obtenerCuenta();
     document.getElementById("ejecutorDireccion").value = cuenta || "Sin conectar";
+    if (debeInvalidarMetadatosPorCuenta(metadataCongelada, cuenta)) {
+        invalidarMetadatos();
+    }
 }
 
 async function init() {

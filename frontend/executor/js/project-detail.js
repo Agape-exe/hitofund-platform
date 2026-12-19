@@ -1,11 +1,13 @@
 import {
     api,
+    comoHitoFundError,
     ETIQUETAS_CATEGORIA,
     ETIQUETAS_ESTADO_PROYECTO,
     ETIQUETAS_ESTADO_HITO
 } from "../../shared/api/index.js";
 import { formatearMontoToken } from "../../shared/evidence/money.js";
 import { puedePresentarEvidencia, HASH_CERO } from "../../shared/evidence/validation.js";
+import { escapeHtml } from "../../shared/evidence/html.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import {
     CLASES_ESTADO_PROYECTO,
@@ -17,15 +19,6 @@ import {
     obtenerTransacciones,
     enlaceTransaccion
 } from "./interfaz-ejecutor.js";
-
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
 
 function sanitizarUrlSegura(url) {
     try {
@@ -287,7 +280,8 @@ async function cargarDetalle() {
                 await api.cancelar(p.id);
                 await cargarDetalle();
             } catch (err) {
-                mostrarAlerta("danger", escapeHtml(err.message));
+                console.error("[HitoFund]", err);
+                mostrarAlerta("danger", escapeHtml(comoHitoFundError(err).mensaje));
                 btnCancel.disabled = false;
                 btnCancel.textContent = "Cancelar proyecto";
             }

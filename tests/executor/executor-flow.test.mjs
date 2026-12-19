@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validarProyectoYHitos, puedePresentarEvidencia } from "../../frontend/shared/evidence/validation.js";
+import {
+    validarProyectoYHitos,
+    puedePresentarEvidencia,
+    validarEnlaceDrive,
+    debeInvalidarMetadatosPorCuenta,
+    construirConfirmacionProyecto,
+    MAX_PLAZO_REVISION_SEGUNDOS,
+    MAX_HORIZONTE_SEGUNDOS
+} from "../../frontend/shared/evidence/validation.js";
+import { comoHitoFundError } from "../../frontend/shared/api/errores.js";
+import { errorDeBilletera } from "../../frontend/shared/wallet/billetera.js";
 import { parsearMontoToken } from "../../frontend/shared/evidence/money.js";
 // Interfaz común (Módulo 02). Las pruebas importan los adaptadores directamente, igual que
 // tests/blockchain/, para usar una simulación en memoria con el reloj fijo (sin localStorage).
@@ -221,4 +231,71 @@ test("Adaptadores mock y blockchain exponen la interfaz común completa sin simu
         () => blockchain.crearProyecto({}, []),
         (err) => err.codigo === "NO_IMPLEMENTADO"
     );
+});
+
+test("Obs 2 y 4: invalidación de metadatos por cambio de cuenta y confirmación con monto interpretado", () => {
+    const meta = { ejecutorDireccion: EJECUTOR.toLowerCase(), hash: "0x" + "ab".repeat(32) };
+    assert.equal(debeInvalidarMetadatosPorCuenta(meta, EJECUTOR), false);
+    assert.equal(debeInvalidarMetadatosPorCuenta(meta, OTRO_EJECUTOR), true);
+    assert.equal(debeInvalidarMetadatosPorCuenta(meta, null), true);
+
+    const texto = construirConfirmacionProyecto(
+        "Robot velocista",
+        "2,400",
+        [
+            { entregable: "CAD", monto: "800" },
+            { entregable: "Prototipo", monto: "1,600.50" }
+        ],
+        meta.hash
+    );
+    assert.match(texto, /2,400 htPEN/);
+    assert.match(texto, /800 htPEN/);
+    assert.match(texto, /1,600\.5 htPEN/);
+});
+
+test("Obs 5: validarEnlaceDrive exige HTTPS, evita falsos dominios y advierte enlaces externos", () => {
+    assert.equal(validarEnlaceDrive("http://drive.google.com/file/d/1/view").valido, false);
+    assert.equal(validarEnlaceDrive("not-a-url").valido, false);
+
+    const falso = validarEnlaceDrive("https://drive.google.com.sitio-malo.com/file");
+    assert.equal(falso.valido, true);
+    assert.equal(falso.esDrive, false);
+    assert.ok(falso.advertencia);
+
+    const real = validarEnlaceDrive("https://drive.google.com/file/d/1/view");
+    assert.equal(real.valido, true);
+    assert.equal(real.esDrive, true);
+    assert.equal(real.advertencia, null);
+});
+
+test("Obs 6: errores de MetaMask y contrato traducidos a mensajes comprensibles con comoHitoFundError", () => {
+    const eRechazo = comoHitoFundError(errorDeBilletera({ code: 4001 }));
+    assert.equal(eRechazo.codigo, "FIRMA_RECHAZADA");
+    assert.doesNotMatch(eRechazo.mensaje, /4001|ACTION_REJECTED/);
+
+    const eSepolia = comoHitoFundError(errorDeBilletera({ code: 4902 }));
+    assert.equal(eSepolia.codigo, "SEPOLIA_NO_ANADIDA");
+});
+
+test("Obs 7 y 8: categorías fuera de rango y límites máximos de fechas y plazos", () => {
+    for (const catInvalida of [-1, 1.5, 4, 99, "", "Desconocida"]) {
+        const d = datosBaseValidos();
+        d.categoria = catInvalida;
+        const r = validarProyectoYHitos(d, hitosBaseValidos(), EJECUTOR, AHORA);
+        assert.equal(r.valido, false, `Debió rechazar categoría ${String(catInvalida)}`);
+        assert.ok(r.erroresPorCampo.categoria);
+    }
+
+    const dPlazo = datosBaseValidos();
+    dPlazo.plazoRevisionSegundos = MAX_PLAZO_REVISION_SEGUNDOS + 86400;
+    const rPlazo = validarProyectoYHitos(dPlazo, hitosBaseValidos(), EJECUTOR, AHORA);
+    assert.equal(rPlazo.valido, false);
+    assert.ok(rPlazo.erroresPorCampo.plazoRevisionSegundos);
+
+    const dFechaLejana = datosBaseValidos();
+    const hLejanos = hitosBaseValidos();
+    hLejanos[2].fechaLimite = AHORA + MAX_HORIZONTE_SEGUNDOS + 86400;
+    const rFecha = validarProyectoYHitos(dFechaLejana, hLejanos, EJECUTOR, AHORA);
+    assert.equal(rFecha.valido, false);
+    assert.ok(rFecha.erroresPorCampo.hito_2_fecha);
 });

@@ -9,6 +9,41 @@
  */
 
 /**
+ * Límite máximo recomendado para calcular SHA-256 en el navegador (50 MiB).
+ * Justificación: Web Crypto API (`crypto.subtle.digest`) no soporta streaming incremental en
+ * navegadores y requiere cargar un único ArrayBuffer en memoria. Limitar a 50 MiB evita
+ * bloqueos o agotamiento de memoria en la pestaña sin alterar el algoritmo SHA-256.
+ */
+export const MAX_TAMANO_EVIDENCIA_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Valida que el archivo no supere el límite de tamaño antes de leerlo en memoria.
+ * @param {File|Blob|ArrayBuffer|Uint8Array} archivo
+ * @param {number} [maxBytes]
+ * @returns {{ valido: boolean, tamanoBytes: number, motivo?: string }}
+ */
+export function validarTamanoArchivo(archivo, maxBytes = MAX_TAMANO_EVIDENCIA_BYTES) {
+    if (archivo === null || archivo === undefined) {
+        return { valido: false, tamanoBytes: 0, motivo: "No se proporcionó ningún archivo." };
+    }
+    const tamano = typeof archivo.size === "number"
+        ? archivo.size
+        : typeof archivo.byteLength === "number"
+            ? archivo.byteLength
+            : 0;
+    if (tamano > maxBytes) {
+        const mbArchivo = (tamano / (1024 * 1024)).toFixed(2);
+        const mbMax = (maxBytes / (1024 * 1024)).toFixed(0);
+        return {
+            valido: false,
+            tamanoBytes: tamano,
+            motivo: `El archivo (${mbArchivo} MiB) supera el límite máximo permitido de ${mbMax} MiB para cálculo SHA-256 en el navegador.`
+        };
+    }
+    return { valido: true, tamanoBytes: tamano };
+}
+
+/**
  * Verifica que Web Crypto API (`crypto.subtle.digest`) esté disponible.
  * @returns {SubtleCrypto}
  */
@@ -57,6 +92,10 @@ async function leerBytesArchivo(archivo) {
     }
 
     if (typeof archivo.arrayBuffer === "function") {
+        const check = validarTamanoArchivo(archivo);
+        if (!check.valido) {
+            throw new Error(check.motivo);
+        }
         try {
             const bytes = await archivo.arrayBuffer();
             return {

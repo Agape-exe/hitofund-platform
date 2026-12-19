@@ -2,6 +2,8 @@
  * Punto de entrada de la utilidad compartida de evidencias, hash SHA-256 y validaciones.
  */
 export {
+    MAX_TAMANO_EVIDENCIA_BYTES,
+    validarTamanoArchivo,
     calcularHash,
     calcularHashDetallado,
     calcularHashTextoUTF8,
@@ -24,6 +26,10 @@ export {
 export {
     MAX_HITOS,
     MIN_HITOS,
+    MAX_PLAZO_REVISION_DIAS,
+    MAX_PLAZO_REVISION_SEGUNDOS,
+    MAX_HORIZONTE_SEGUNDOS,
+    HOSTS_GOOGLE_DRIVE,
     DIRECCION_CERO,
     HASH_CERO,
     esDireccionEthereumValida,
@@ -33,3 +39,5 @@ export {
     validarProyectoYHitos,
     puedePresentarEvidencia
 } from "./validation.js";
+
+export { escapeHtml } from "./html.js";

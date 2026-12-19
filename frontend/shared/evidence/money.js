@@ -20,16 +20,28 @@ export function parsearMontoToken(valor) {
         if (valor < 0n) throw new Error("El monto no puede ser negativo.");
         return valor;
     }
+    if (typeof valor === "number") {
+        throw new Error("El monto debe ingresarse como texto o BigInt para evitar errores de precisión.");
+    }
 
-    const texto = String(valor ?? "").trim().replace(/,/g, "");
+    const texto = String(valor ?? "").trim();
     if (!texto) {
         throw new Error("El monto es obligatorio.");
     }
-    if (!/^\d+(\.\d+)?$/.test(texto)) {
+
+    const tieneComa = texto.includes(",");
+    const patronConComas = /^\d{1,3}(,\d{3})+(\.\d+)?$/;
+    const patronSinComas = /^\d+(\.\d+)?$/;
+
+    if (tieneComa && !patronConComas.test(texto)) {
+        throw new Error("Agrupación de miles inválida. Usa comas cada 3 dígitos (ej. 2,400 o 1,250,000.50) y punto para decimales.");
+    }
+    if (!tieneComa && !patronSinComas.test(texto)) {
         throw new Error("Formato de monto inválido. Usa solo dígitos y punto decimal (ej. 800 o 800.50).");
     }
 
-    const [enteroStr, decimalStr = ""] = texto.split(".");
+    const limpio = tieneComa ? texto.replace(/,/g, "") : texto;
+    const [enteroStr, decimalStr = ""] = limpio.split(".");
     if (decimalStr.length > TOKEN_DECIMALES) {
         throw new Error(`El monto no puede tener más de ${TOKEN_DECIMALES} decimales.`);
     }
