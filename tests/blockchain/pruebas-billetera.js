@@ -183,11 +183,29 @@ grupo('Red y lecturas', () => {
     await falla(adaptador(proveedorSimulado()).obtenerSaldoEth('0x123'), 'FORMATO_INVALIDO');
   });
 
-  prueba('token y contratos siguen en NO_IMPLEMENTADO', async () => {
-    const api = adaptador(proveedorSimulado());
-    await falla(api.obtenerSaldoToken(), 'NO_IMPLEMENTADO');
-    await falla(api.listarProyectos(), 'NO_IMPLEMENTADO');
-    await falla(api.depositar(1, 1n), 'NO_IMPLEMENTADO');
+  prueba('sin direcciones desplegadas: NO_IMPLEMENTADO identifica el contrato faltante', async () => {
+    for (const proveedor of [null, proveedorSimulado(), proveedorSimulado({ autorizado: true })]) {
+      const api = adaptador(proveedor);
+      /** @type {[() => Promise<unknown>, string][]} */
+      const casos = [
+        [() => api.obtenerSaldoToken(), 'token'],
+        [() => api.estadoFaucet(), 'token'],
+        [() => api.solicitarFaucet(), 'token'],
+        [() => api.obtenerAllowance(), 'hitoFund'],
+        [() => api.autorizarTokens(1n), 'hitoFund'],
+        [() => api.listarProyectos(), 'hitoFund'],
+        [() => api.misProyectos(), 'hitoFund'],
+        [() => api.obtenerRol(1), 'hitoFund'],
+        [() => api.reembolsoDisponible(1), 'hitoFund'],
+        [() => api.obtenerHistorial(), 'hitoFund'],
+        [() => api.depositar(1, 1n), 'hitoFund'],
+      ];
+      for (const [accion, contrato] of casos) {
+        const error = await falla(accion, 'NO_IMPLEMENTADO');
+        igual(error.detalle, `Falta la dirección desplegada de ${contrato} en Sepolia (frontend/config/contratos.js).`);
+      }
+      if (proveedor) igual(proveedor.llamadas.length, 0, 'no consulta la billetera si falta una dirección');
+    }
   });
 });
 

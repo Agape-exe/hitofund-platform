@@ -125,6 +125,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     if (direccion !== undefined && direccion !== null) {
       return normalizarDireccion(direccion);
     }
+    exigirProveedor();
     const cuenta = await cuentaConectada();
     if (!cuenta) throw errorPropio('BILLETERA_NO_CONECTADA');
     return cuenta;
@@ -385,6 +386,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
     // — Token htPEN —
     async obtenerSaldoToken(direccion) {
       try {
+        exigirDireccionContrato('token');
         const cuenta = await resolverCuenta(direccion);
         const { contract } = await contratoLectura('token');
         return BigInt(await contract.balanceOf(cuenta));
@@ -395,8 +397,9 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async obtenerAllowance(direccion) {
       try {
-        const cuenta = await resolverCuenta(direccion);
         const hitoFundDir = exigirDireccionContrato('hitoFund');
+        exigirDireccionContrato('token');
+        const cuenta = await resolverCuenta(direccion);
         const { contract } = await contratoLectura('token');
         return BigInt(await contract.allowance(cuenta, hitoFundDir));
       } catch (error) {
@@ -418,6 +421,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async estadoFaucet(direccion) {
       try {
+        exigirDireccionContrato('token');
         const cuenta = await resolverCuenta(direccion);
         const { contract } = await contratoLectura('token');
         const [puedeUsar, proximo, cantidad] = await Promise.all([
@@ -476,6 +480,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async misProyectos(direccion) {
       try {
+        exigirDireccionContrato('hitoFund');
         const cuenta = await resolverCuenta(direccion);
         const { contract } = await contratoLectura('hitoFund');
         const todos = await api.listarProyectos();
@@ -499,6 +504,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async obtenerRol(id, direccion) {
       try {
+        exigirDireccionContrato('hitoFund');
         const cuenta = direccion ? normalizarDireccion(direccion) : await cuentaConectada();
         if (!cuenta) return 'visitante';
         const { contract } = await contratoLectura('hitoFund');
@@ -533,6 +539,7 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async reembolsoDisponible(id, direccion) {
       try {
+        exigirDireccionContrato('hitoFund');
         const cuenta = await resolverCuenta(direccion);
         const { contract } = await contratoLectura('hitoFund');
         return BigInt(await contract.reembolsoDisponible(BigInt(id), cuenta));
@@ -552,6 +559,8 @@ export function crearAdaptadorBlockchain(opciones = {}) {
 
     async obtenerHistorial(filtro = {}) {
       try {
+        exigirDireccionContrato('hitoFund');
+        exigirDireccionContrato('token');
         const { contract: hitoFundContract, provider } = await contratoLectura('hitoFund');
         const { contract: tokenContract } = await contratoLectura('token');
         const desde = Number(contratos?.bloqueDespliegue || 0);

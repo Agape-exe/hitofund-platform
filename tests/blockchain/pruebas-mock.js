@@ -822,18 +822,19 @@ grupo('Persistencia y reinicio', () => {
 
 // =====================================================================
 grupo('Modo, interfaz y errores', () => {
-  prueba('el mock y el stub blockchain implementan todas las funciones de la interfaz', async () => {
+  prueba('el mock y el adaptador blockchain implementan toda la interfaz', async () => {
     verificarAdaptador(nuevoMock());
     verificarAdaptador(crearApi('blockchain'));
     igual(Object.keys(METODOS_API).length, 33);
   });
 
-  prueba('modo blockchain: error claro de "no implementado"', async () => {
+  prueba('modo blockchain: error claro por falta de dirección desplegada', async () => {
     const api = crearApi('blockchain');
     igual([api.modo, api.simulacion], ['blockchain', null]);
     const error = await falla(api.obtenerProyecto(1), 'NO_IMPLEMENTADO');
     verdadero(error instanceof HitoFundError, 'es HitoFundError');
-    verdadero(error.message.includes('no está implementado') && error.message.includes('api.obtenerProyecto()'), error.message);
+    igual(error.origen, 'adaptador');
+    igual(error.detalle, 'Falta la dirección desplegada de hitoFund en Sepolia (frontend/config/contratos.js).');
     await falla(api.listarProyectos(), 'NO_IMPLEMENTADO');
     await falla(api.depositar(1, 1n), 'NO_IMPLEMENTADO');
   });

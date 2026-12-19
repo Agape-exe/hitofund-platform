@@ -127,7 +127,7 @@ function crearEthersMock({ modoFallo = null } = {}) {
 }
 
 test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO sin simular éxito", async () => {
-    const prov = crearProveedorMock();
+    const prov = crearProveedorMock({ cuentas: [] });
     const api = verificarAdaptador(crearAdaptadorBlockchain({
         obtenerProveedor: () => prov,
         ethers: crearEthersMock(),
@@ -135,7 +135,29 @@ test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO s
         contratos: { hitoFund: "", token: "", bloqueDespliegue: 0, rpcLectura: "" }
     }));
 
-    await assert.rejects(() => api.obtenerProyecto(1), (e) => e.codigo === "NO_IMPLEMENTADO");
+    await assert.rejects(() => api.obtenerProyecto(1), {
+        codigo: "NO_IMPLEMENTADO",
+        detalle: "Falta la dirección desplegada de hitoFund en Sepolia (frontend/config/contratos.js)."
+    });
+    await assert.rejects(() => api.obtenerSaldoToken(), {
+        codigo: "NO_IMPLEMENTADO",
+        detalle: "Falta la dirección desplegada de token en Sepolia (frontend/config/contratos.js)."
+    });
+
+    const crearConToken = (proveedor, token = TOKEN_DEMO) => crearAdaptadorBlockchain({
+        obtenerProveedor: () => proveedor,
+        ethers: crearEthersMock(),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token, rpcLectura: "https://rpc.example" }
+    });
+    const sinMetaMask = crearConToken(null);
+    await assert.rejects(() => sinMetaMask.obtenerSaldoToken(), { codigo: "SIN_BILLETERA" });
+    assert.equal(await sinMetaMask.obtenerSaldoToken(EJECUTOR), 5000_000000n);
+    await assert.rejects(() => crearConToken(prov).obtenerSaldoToken(), { codigo: "BILLETERA_NO_CONECTADA" });
+    await assert.rejects(() => crearConToken(null, "").obtenerAllowance(), {
+        codigo: "NO_IMPLEMENTADO",
+        detalle: "Falta la dirección desplegada de token en Sepolia (frontend/config/contratos.js)."
+    });
 });
 
 test("Adaptador blockchain ejecuta crearProyecto, presentarEvidencia y lecturas con ethers simulado", async () => {
