@@ -106,7 +106,7 @@ En la prueba manual del 19/12/2026 se observó la lectura de criterios desde un 
 
 ### En el navegador (modo mock)
 
-1. Comprobar que `frontend/config/modo.js` diga `'mock'`.
+1. Cambiar en la copia local `frontend/config/modo.js` a `'mock'` (al terminar, volver a `'blockchain'`).
 2. Abrir `frontend/verifier/index.html` con Live Server.
 3. En la cabecera elegir **Verificador 1**.
 4. *Mis encargos* → "Biblioteca comunitaria itinerante" → *Aceptar encargo* → *Sí, aceptar*.

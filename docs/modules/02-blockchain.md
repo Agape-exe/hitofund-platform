@@ -36,7 +36,7 @@ for (const p of proyectos) {
 ```
 
 - Ábranlo con **Live Server**, con la carpeta raíz del repositorio abierta en VS Code. Los módulos ES no funcionan si el HTML se abre como archivo (`file://`).
-- El modo (mock o blockchain) se elige en `frontend/config/modo.js`. Hoy es `'mock'`.
+- El modo (mock o blockchain) se elige en `frontend/config/modo.js`. Hoy es `'blockchain'`.
 - En modo mock aparece un panel amarillo **MODO SIMULACIÓN** en la esquina inferior derecha. Para ocultarlo en una página: `<meta name="hitofund-panel" content="off">`.
 
 ### Ejemplos rápidos
@@ -289,11 +289,11 @@ Caso pedido del Robot: si Verificador 1 aprueba el hito 1 y luego Ejecutor 1 can
 En `frontend/config/modo.js`:
 
 ```js
-export const MODO = 'mock';        // desarrollo
-// export const MODO = 'blockchain'; // MetaMask, token y HitoFund en Sepolia
+export const MODO = 'blockchain';  // MetaMask, token y HitoFund en Sepolia
+// export const MODO = 'mock';     // desarrollo
 ```
 
-Las direcciones oficiales se encuentran en `frontend/config/contratos.js`, con `bloqueDespliegue = 12369819` (ver el [registro de despliegue](02-despliegue.md#9-despliegue-oficial-y-comprobaciones)). Para probar con MetaMask, cambiar localmente el modo a `blockchain` y volver a `mock` al terminar. Si se proporciona una configuración con direcciones vacías, las operaciones que las requieran fallan con `NO_IMPLEMENTADO` y un detalle que identifica la dirección faltante, aunque no haya una cuenta conectada.
+Las direcciones oficiales se encuentran en `frontend/config/contratos.js`, con `bloqueDespliegue = 12369819` (ver el [registro de despliegue](02-despliegue.md#9-despliegue-oficial-y-comprobaciones)). Para desarrollar sin Sepolia, cambiar localmente el modo a `mock` y volver a `blockchain` al terminar. Si se proporciona una configuración con direcciones vacías, las operaciones que las requieran fallan con `NO_IMPLEMENTADO` y un detalle que identifica la dirección faltante, aunque no haya una cuenta conectada.
 
 ---
 
@@ -421,7 +421,7 @@ La lectura de los criterios desde un Gist real se observó en la prueba manual d
 
 ## 11. Prueba manual en Sepolia con MetaMask
 
-Preparación: abrir la raíz del repositorio en Live Server y cambiar temporalmente `MODO` a `'blockchain'` en la copia local. Preparar cuatro cuentas distintas de MetaMask (ejecutor E, verificador V, financiadores A y B). Activar las redes de prueba y elegir Sepolia. Cada cuenta necesita SepoliaETH para pagar el gas, que se puede obtener usando uno de los [faucets de Sepolia](https://ethereum.org/developers/docs/networks/#sepolia). En `frontend/wallet/index.html`, conectar cada cuenta y comprobar la dirección, la red y el saldo ETH.
+Preparación: abrir la raíz del repositorio en Live Server y comprobar que `MODO` sea `'blockchain'`. Preparar cuatro cuentas distintas de MetaMask (ejecutor E, verificador V, financiadores A y B). Activar las redes de prueba y elegir Sepolia. Cada cuenta necesita SepoliaETH para pagar el gas, que se puede obtener usando uno de los [faucets de Sepolia](https://ethereum.org/developers/docs/networks/#sepolia). En `frontend/wallet/index.html`, conectar cada cuenta y comprobar la dirección, la red y el saldo ETH.
 
 En cada cambio de rol elegir la cuenta correspondiente en MetaMask y verificar que la cabecera de la aplicación muestra su dirección. Confirmar cada transacción desde esa cuenta y esperar el resultado antes de continuar. Las direcciones de contrato ya se han configurado.
 
@@ -439,7 +439,7 @@ Opcionalmente, crear un segundo proyecto para probar cancelaciones y reembolsos:
 
 **Acciones sin pantalla propia:** el faucet de SepoliaETH es externo; el faucet htPEN solo tiene botón en el formulario de aporte. El saldo htPEN se muestra también en la cabecera de la aplicación y en Mis aportes. `frontend/wallet/index.html` muestra ETH y red. El `mint` administrativo y la gestión de propiedad del token carecen de controles en el frontend. El verificador puede cancelar por vencimiento desde su pantalla de revisión.
 
-Al terminar, devolver `frontend/config/modo.js` a `export const MODO = 'mock';`. El 19/12/2026 se ejecutaron con MetaMask los flujos de financiación, rechazo y reenvío de evidencia, aprobación de hitos, finalización, cancelación por el ejecutor y reembolso. Los resultados y la cobertura pendiente se documentan en el [registro de pruebas reales](02-pruebas-sepolia.md).
+El 19/12/2026 se ejecutaron con MetaMask los flujos de financiación, rechazo y reenvío de evidencia, aprobación de hitos, finalización, cancelación por el ejecutor y reembolso. Los resultados y la cobertura pendiente se documentan en el [registro de pruebas reales](02-pruebas-sepolia.md).
 
 ---
 

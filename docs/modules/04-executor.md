@@ -119,7 +119,7 @@ Al pulsar **"Generar metadatos JSON y calcular SHA-256"** en `create-project.htm
 1. Abrir la raíz del repositorio en VS Code.
 2. Instalar/activar la extensión **Live Server**.
 3. Abrir `frontend/executor/index.html` y pulsar **Go Live**.
-4. Usar el selector de billetera en la barra superior (o el panel **MODO SIMULACIÓN**) para elegir una de las 8 cuentas simuladas (`Ejecutor 1`, `Verificador 1`, ...) o `Desconectada`. Ejecutor 1 tiene los proyectos #1, #2 y #6.
+4. Para usar cuentas simuladas, cambiar antes `MODO` a `'mock'` (ver el README). Usar el selector de billetera en la barra superior (o el panel **MODO SIMULACIÓN**) para elegir una de las 8 cuentas simuladas (`Ejecutor 1`, `Verificador 1`, ...) o `Desconectada`. Ejecutor 1 tiene los proyectos #1, #2 y #6.
 5. Para restaurar los proyectos iniciales del Mock, pulsar **"Reiniciar datos demo"** (solo aparece en modo simulación). Tras reiniciar, la billetera queda desconectada.
 
 ### 6.2 Modo blockchain (Módulo 02 + Sepolia)

@@ -24,7 +24,7 @@ Si no se llega a la meta a tiempo, el proyecto queda **fallido** y se devuelve t
 
 - Un navegador actualizado.
 - Un servidor local de archivos estáticos: [Live Server](https://marketplace.visualstudio.com/items?itemName=ritwickdey.LiveServer) de Visual Studio Code. Las páginas usan módulos ES y no funcionan abiertas como archivo.
-- Solo para el modo blockchain: la extensión [MetaMask](https://metamask.io/) en Sepolia, SepoliaETH para el gas e internet (ethers v6 se carga desde un CDN).
+- En modo blockchain (el predeterminado): internet (ethers v6 se carga desde un CDN). Para firmar transacciones, además, la extensión [MetaMask](https://metamask.io/) en Sepolia y SepoliaETH para el gas.
 - Solo para las pruebas automáticas: [Node.js](https://nodejs.org/) 22 o superior.
 - Solo para publicar un proyecto real: [GitHub CLI](https://cli.github.com/) o una cuenta de GitHub para crear Gists.
 
@@ -33,22 +33,26 @@ No hay dependencias que instalar, compilación ni backend.
 ## Cómo ejecutar
 
 1. Clona el repositorio y abre su carpeta raíz en Visual Studio Code.
-2. Haz clic derecho en `frontend/index.html` y elige **Open with Live Server**.
-3. Se abre `http://127.0.0.1:5500/frontend/index.html`.
+2. Haz clic derecho en `index.html` (en la raíz) y elige **Open with Live Server**.
+3. Se abre `http://127.0.0.1:5500/index.html`, que redirige a `frontend/index.html`.
 
 ## Modo mock y modo blockchain
 
 El modo se elige en [frontend/config/modo.js](frontend/config/modo.js):
 
 ```js
-export const MODO = 'mock';        // datos simulados en el navegador
 export const MODO = 'blockchain';  // MetaMask y contratos en Sepolia
+export const MODO = 'mock';        // datos simulados en el navegador
 ```
 
 Deja una sola de las dos líneas y recarga la página.
 
-- **`mock`** (predeterminado): no necesita MetaMask. Elige la cuenta en la cabecera. El panel **Modo simulación** permite adelantar el tiempo, simular otra red y reiniciar los datos de ejemplo, que se guardan en el navegador.
-- **`blockchain`**: las lecturas usan un RPC público; para firmar hay que conectar MetaMask en Sepolia. Los htPEN de prueba se piden en el formulario de aporte (5 000 cada 24 horas).
+- **`blockchain`** (predeterminado): el catálogo se puede consultar sin MetaMask, con un RPC público; para firmar hay que conectar MetaMask en Sepolia. Los htPEN de prueba se piden en el formulario de aporte (5 000 cada 24 horas).
+- **`mock`**: no necesita MetaMask. Elige la cuenta en la cabecera. El panel **Modo simulación** permite adelantar el tiempo, simular otra red y reiniciar los datos de ejemplo, que se guardan en el navegador.
+
+### Volver a modo mock
+
+En `frontend/config/modo.js` cambia la línea a `export const MODO = 'mock';` y recarga la página. Es un cambio local para desarrollar o hacer una demostración sin Sepolia: antes de publicar, déjalo en `'blockchain'`.
 
 ### Publicar los metadatos de un proyecto
 
@@ -82,6 +86,7 @@ node --test tests/*/*.mjs
 ## Estructura
 
 ```text
+index.html            redirige a frontend/index.html
 contracts/            HitoFund.sol, HitoFundTypes.sol y HitoFundToken.sol
 frontend/
   index.html          portada
