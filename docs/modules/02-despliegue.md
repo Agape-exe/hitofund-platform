@@ -2,7 +2,7 @@
 
 ## 1. Estado y versión de los contratos
 
-Esta guía y las pruebas se prepararon el 16/12/2026 sobre `develop` (`9b383b5`), cuando los contratos Solidity aún no estaban en el repositorio. Se revisaron las copias provisionales entregadas por el Estudiante 1 y ubicadas en la carpeta superior al repositorio. El SHA-256 de los bytes de cada archivo en esa carpeta permite identificar la versión utilizada:
+Esta guía y las pruebas se prepararon el 16/12/2026 sobre `develop` (`9b383b5`) con las copias entregadas por el Estudiante 1. Los contratos ya están en `develop` (`91b46b5`). Se compararon los tres archivos oficiales con las copias originales: no presentan diferencias de texto al ignorar los finales de línea. Los SHA-256 siguientes identifican los bytes de las copias originales:
 
 | Archivo provisional | SHA-256 |
 |---|---|
@@ -10,13 +10,13 @@ Esta guía y las pruebas se prepararon el 16/12/2026 sobre `develop` (`9b383b5`)
 | `HitoFund.sol` | `3baef82f3649bfa0eddb3812cff565fe43639af304a15fb853cfe5ca8712a57f` |
 | `HitoFundTypes.sol` | `5fe23d8c4110834a63d6d9b062cf3bd9f1fe51530c147e55db0494e543495994` |
 
-`tests/token/HitoFundToken_test.sol` y `tests/token/CuentaPruebaToken.sol` dependen de `contracts/token/HitoFundToken.sol`. Esa ruta es la definitiva y actualmente está vacía. Para probar la versión provisional, se debe colocar la copia original en esa ruta **dentro de un workspace independiente de Remix**. Cuando el Estudiante 1 publique sus contratos en `develop`, comparar los archivos, revisar las diferencias (incluido el nombre del token) y repetir la compilación y las pruebas antes de desplegar. Los SHA-256 pueden variar si Git convierte los finales de línea, por lo que también se debe comparar el texto.
+`tests/token/HitoFundToken_test.sol` y `tests/token/CuentaPruebaToken.sol` dependen de `contracts/token/HitoFundToken.sol`. Los demás contratos están en `contracts/core/HitoFund.sol` y `contracts/core/HitoFundTypes.sol`. Cargar los contratos del repositorio en un workspace independiente de Remix siguiendo la sección 4. Los SHA-256 pueden variar si Git convierte los finales de línea. Antes de desplegar, repetir las comprobaciones sobre el commit exacto acordado por el equipo.
 
-## 2. Revisión del token provisional
+## 2. Revisión del token publicado
 
 | Elemento | Hallazgo de la lectura del código |
 |---|---|
-| Metadatos | `HitoFund Peso`, símbolo `htPEN`, 6 decimales. El cambio de nombre está pendiente de decisión. |
+| Metadatos | `HitoFund Peso`, símbolo `htPEN`, 6 decimales (según el contrato publicado). |
 | Suministro | Empieza en cero. `1 htPEN = 1_000_000` unidades mínimas. |
 | Faucet | Emite `5_000_000_000` unidades mínimas (5,000 htPEN). Cada dirección tiene su propio `ultimoFaucet`. |
 | Espera | El primer uso está permitido y el siguiente se permite desde `ultimoFaucet + 86400` segundos inclusive, según `block.timestamp`. `proximoFaucet` devuelve cero si nunca se usó. |
@@ -30,11 +30,11 @@ Riesgos y decisiones para el equipo:
 - El propietario puede emitir cualquier monto positivo dentro del rango disponible del ERC-20. Perder la cuenta propietaria o renunciar al permiso impide continuar con el `mint` administrativo. El faucet público sigue disponible.
 - El cálculo del plazo depende de la hora de bloque. La condición `ultimoFaucet == 0` distingue el primer uso y asume un timestamp distinto de cero en Sepolia.
 - El permiso ERC-20 es reutilizable hasta agotar el allowance. Se debe aprobar solamente el importe necesario para cada aporte. Sustituir una autorización existente mientras alguien puede gastarla conlleva el riesgo habitual de cambio de allowance de ERC-20.
-- No se observaron llamadas externas en la lógica propia de `faucet` y `mint`. La revisión fue estática y los resultados de ejecución siguen pendientes.
+- No se observaron llamadas externas en la lógica propia de `faucet` y `mint`. La sección 5 registra el resultado de las pruebas unitarias del token y las comprobaciones adicionales pendientes.
 
 Referencias: [ERC20 v5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/token/ERC20/ERC20.sol), [Ownable v5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.4.0/contracts/access/Ownable.sol), [EIP-20](https://eips.ethereum.org/EIPS/eip-20).
 
-## 3. Configuración propuesta para fijar con el equipo
+## 3. Configuración de compilación
 
 | Parámetro | Valor |
 |---|---|
@@ -45,14 +45,16 @@ Referencias: [ERC20 v5.4.0](https://github.com/OpenZeppelin/openzeppelin-contrac
 | EVM version | `shanghai` |
 | Via IR | Desactivado (`false`) |
 
-Los tres contratos provisionales declaran `pragma solidity ^0.8.20`. En el tag oficial de OpenZeppelin 5.4.0, `ERC20`, `Ownable`, `SafeERC20` y `ReentrancyGuard` declaran `^0.8.20`. Solidity 0.8.30 satisface esos rangos. `shanghai` fija un objetivo compatible con Sepolia y evita depender del objetivo predeterminado del compilador. Los 200 runs equilibran tamaño y costo de ejecución para esta práctica. Se debe medir el bytecode antes de aceptar esta configuración para HitoFund. Estas son versiones propuestas y están pendientes de compilar en Remix y de acordarse con el Estudiante 1.
+Los contratos publicados declaran `pragma solidity ^0.8.20`. En el tag oficial de OpenZeppelin 5.4.0, `ERC20`, `Ownable`, `SafeERC20` y `ReentrancyGuard` declaran `^0.8.20`. Solidity 0.8.30 satisface esos rangos. `shanghai` fija un objetivo compatible con Sepolia y evita depender del objetivo predeterminado del compilador.
+
+La captura de Remix de HitoFund muestra compilación exitosa con solc `0.8.30`, EVM `shanghai`, optimizador activado a `200` runs y Via IR desactivado. **El optimizador con 200 runs es obligatorio para HitoFund**: antes de activarlo, el Estudiante 2 reportó una advertencia por 27 633 bytes (límite de 24 576); con esa configuración la advertencia desapareció. El tamaño optimizado exacto sigue pendiente. La captura no muestra la versión resuelta de OpenZeppelin ni la metadata de compilación. Confirmar la dependencia propuesta (`5.4.0`) y guardar esos datos antes del despliegue.
 
 Fuentes: [Solidity 0.8.30](https://github.com/ethereum/solidity/releases/tag/v0.8.30), [opciones del compilador 0.8.30](https://docs.soliditylang.org/en/v0.8.30/using-the-compiler.html), [OpenZeppelin 5.4.0](https://github.com/OpenZeppelin/openzeppelin-contracts/releases/tag/v5.4.0).
 
 ## 4. Preparar Remix y compilar
 
 1. Abrir [Remix IDE](https://remix.ethereum.org/) en el navegador y crear un workspace vacío desde File Explorer. Usar un nombre como `HitoFund-pruebas` y desactivar Auto compile mientras se prepara.
-2. Crear las carpetas y cargar los archivos conservando la estructura siguiente. Durante esta fase los Solidity de producción provienen de la carpeta superior al repositorio; los dos archivos de prueba provienen de esta rama. Los archivos quedan en Remix. No se necesita Remixd ni npm en el proyecto.
+2. Crear las carpetas y cargar los archivos del repositorio conservando la estructura siguiente. Los archivos quedan en Remix. No se necesita Remixd ni npm en el proyecto.
 
    ```text
    HitoFund-pruebas/
@@ -100,7 +102,9 @@ Referencias: [Solidity Compiler de Remix](https://remix-ide.readthedocs.io/en/la
 3. Seleccionar únicamente `HitoFundToken_test.sol` y pulsar **Run**. `remix_tests.sol` lo proporciona el plugin y `CuentaPruebaToken.sol` es un contrato auxiliar. El plugin ejecuta los casos en su entorno de pruebas, sin MetaMask ni Sepolia.
 4. Guardar la captura del resultado completo. Se prepararon 12 funciones de prueba, cada una con su propio token y dos cuentas auxiliares recién creadas mediante `beforeEach`. El contrato de pruebas es el owner porque es quien ejecuta `new HitoFundToken()`.
 
-| Caso | Comprobación prevista |
+**Resultado capturado en Remix:** `tests/token/HitoFundToken_test.sol`, 12 aprobadas, 0 fallidas, tiempo 0,56 s. La captura muestra el resultado agregado; no identifica el commit, dependencia resuelta ni el detalle individual de cada ejecución. La tabla enumera los casos del archivo del repositorio.
+
+| Caso | Comprobación del archivo de prueba |
 |---|---|
 | `testMetadatosYDecimales` | Nombre, símbolo y 6 decimales. |
 | `testSuministroInicialYOwner` | Suministro y saldos iniciales cero, owner correcto. |
@@ -127,7 +131,7 @@ Fuente: [Solidity Unit Testing de Remix](https://remix-ide.readthedocs.io/en/lat
 
 ## 6. Medir el tamaño de HitoFund antes del despliegue
 
-Ethereum permite como máximo 24,576 bytes de código de ejecución por contrato ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)). La cadena que se debe medir es `evm.deployedBytecode.object` (bytecode de ejecución), distinta del bytecode utilizado para crear el contrato (`evm.bytecode.object`).
+Ethereum permite como máximo 24,576 bytes de código de ejecución por contrato ([EIP-170](https://eips.ethereum.org/EIPS/eip-170)). Se reportaron 27 633 bytes sin optimizador; al activar el optimizador a 200 runs desapareció la advertencia. La captura confirma la configuración optimizada y la compilación, pero no contiene una medición exacta. Antes del despliegue medir `evm.deployedBytecode.object` (bytecode de ejecución), distinto del bytecode utilizado para crear el contrato (`evm.bytecode.object`).
 
 1. Compilar `HitoFund.sol` y seleccionar el contrato `HitoFund` en Solidity Compiler.
 2. Abrir **Compilation Details** y localizar `Deployed Bytecode` o `Runtime Bytecode`. También se puede obtener `evm.deployedBytecode.object` del JSON de compilación generado en el workspace (activar la generación de artefactos si no aparecen).
@@ -148,13 +152,13 @@ Ethereum permite como máximo 24,576 bytes de código de ejecución por contrato
 
 ## 7. Desplegar en Sepolia más adelante
 
-El despliegue se efectuará cuando el equipo haya publicado y revisado los contratos y completado las pruebas. Se necesita MetaMask configurada en Sepolia (`chain ID 11155111` / `0xaa36a7`) con SepoliaETH de prueba para el gas. Las operaciones son firmadas por el dueño de la billetera.
+Los contratos ya están publicados en el repositorio. El despliegue se efectuará cuando el equipo haya completado la revisión y las pruebas pendientes. Se necesita MetaMask configurada en Sepolia (`chain ID 11155111` / `0xaa36a7`) con SepoliaETH de prueba para el gas. Las operaciones son firmadas por el dueño de la billetera.
 
 1. Abrir la versión oficial acordada de `HitoFundToken.sol` en Remix y compilarla con la configuración definitiva. En Deploy & Run seleccionar **Browser Extension** (en versiones anteriores, `Injected Provider - MetaMask`), elegir MetaMask y comprobar cuenta y red tanto en Remix como en la extensión.
 2. Elegir `HitoFundToken`, dejar Value en 0 y pulsar Deploy. El constructor no recibe argumentos. Confirmar en MetaMask y esperar el recibo exitoso. Guardar dirección y bloque de despliegue del token.
 3. Abrir la instancia desplegada y consultar `name`, `symbol`, `decimals`, `owner` y `totalSupply`. El propietario debe ser la cuenta que desplegó. En un token recién creado, antes de cualquier emisión, el suministro esperado es cero.
 4. Compilar `HitoFund.sol` con la misma configuración. Elegir `HitoFund` en Deploy & Run, introducir como `direccionToken` la dirección real del token recién desplegado en Sepolia y dejar Value en 0. Confirmar y guardar su dirección y bloque de despliegue.
-5. Consultar `token()` en `HitoFund` y comparar exactamente la dirección devuelta con la del token. Consultar `totalProyectos()` (esperado 0 inmediatamente después del despliegue) y `MAX_HITOS()` (esperado 10 en la versión provisional).
+5. Consultar `token()` en `HitoFund` y comparar exactamente la dirección devuelta con la del token. Consultar `totalProyectos()` (esperado 0 inmediatamente después del despliegue) y `MAX_HITOS()` (esperado 10 en el contrato publicado).
 
 Fuente: [Deploy & Run de Remix](https://remix-ide.readthedocs.io/en/latest/run.html).
 
@@ -182,7 +186,7 @@ Referencias: [Contract Verification de Remix](https://remix-ide.readthedocs.io/e
 
 ## 9. Registro de esta tarea y pendientes
 
-- Revisados estáticamente los contratos provisionales y contrastadas las versiones y los imports con fuentes oficiales.
-- Preparadas 12 pruebas para Remix. Se abrió Remix en el navegador disponible, pero la importación del workspace de prueba no se completó. Compilación, ejecución, eventos y medición del tamaño pendientes de confirmación.
-- Pendiente del Estudiante 1: publicar los contratos en sus rutas definitivas, confirmar nombre y reglas del token, acordar los ajustes de compilación y revisar los resultados de HitoFund. Las reglas de cancelación y los vencimientos de revisión siguen siendo decisiones del equipo.
-- Después de obtener los resultados de Remix, corregir cualquier error e informar los números reales de las pruebas. El despliegue y los ABI se producirán en una tarea posterior.
+- Contratos publicados y comparados con las copias previas; coinciden al ignorar los finales de línea.
+- Capturas del Estudiante 2: 12 pruebas de token aprobadas, 0 fallidas (0,56 s) y HitoFund compilado con Solidity 0.8.30 y optimizador de 200 runs.
+- Pendientes: comprobar los eventos, un segundo faucet después de transcurrir las 24 horas y sus límites, y el comportamiento de HitoFund en ejecución. Medir su tamaño optimizado exacto y confirmar la metadata y dependencias de compilación.
+- Acordar con el equipo las reglas de cancelación y los vencimientos de revisión. El despliegue, las direcciones oficiales, los bloques y los ABI completos generados por el compilador se registrarán en una tarea posterior.
