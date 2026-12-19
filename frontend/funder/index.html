@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mis aportes · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Mis aportes</h1>
+                <p class="hf-page-subtitle" id="aportes-identidad">
+                    Conecta tu billetera para ver los proyectos que financiaste.
+                </p>
+            </div>
+            <div class="hf-actions-row">
+                <a href="../catalog/index.html" class="hf-btn hf-btn-primary">Explorar proyectos</a>
+            </div>
+        </div>
+
+        <div id="aportes-sin-billetera" class="hf-alert hf-alert-warning" hidden>
+            <strong>Billetera desconectada:</strong> selecciona o conecta una cuenta en la barra superior.
+        </div>
+        <div id="aportes-alerta" class="hf-alert" hidden></div>
+
+        <section class="hf-grid-kpi" aria-label="Resumen de mis aportes">
+            <article class="hf-card">
+                <div class="hf-kpi-label">Proyectos financiados</div>
+                <div class="hf-kpi-value" id="kpi-proyectos">0</div>
+                <div class="hf-kpi-sub" id="kpi-proyectos-sub">&nbsp;</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Total aportado</div>
+                <div class="hf-kpi-value" id="kpi-aportado">0 htPEN</div>
+                <div class="hf-kpi-sub">Suma de todos mis aportes</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Saldo por recuperar</div>
+                <div class="hf-kpi-value" id="kpi-recuperar">0 htPEN</div>
+                <div class="hf-kpi-sub">Reembolsos pendientes de retirar</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Mi saldo htPEN</div>
+                <div class="hf-kpi-value" id="kpi-saldo">—</div>
+                <div class="hf-kpi-sub">Disponible para aportar</div>
+            </article>
+        </section>
+
+        <h2 class="hf-section-title">Proyectos que financié</h2>
+        <section id="aportes-lista" class="hf-projects-grid" aria-live="polite"></section>
+
+        <h2 class="hf-section-title">Mi historial de transacciones</h2>
+        <section class="hf-card">
+            <div id="aportes-historial"></div>
+        </section>
+    </main>
+
+    <script type="module" src="./js/mis-aportes.js"></script>
+</body>
+</html>

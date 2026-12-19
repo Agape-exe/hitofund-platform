@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="hitofund-panel" content="off">
+  <title>Prueba de billetera · HitoFund</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 640px; padding: 0 16px; color: #1f1f1f; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 15px; margin-top: 20px; }
+    dt { font-weight: 700; margin-top: 8px; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    button { padding: 6px 12px; margin: 0 4px 4px 0; cursor: pointer; }
+    #error { color: #8c1d18; min-height: 1.5em; }
+  </style>
+</head>
+<body>
+  <h1>Prueba de billetera y red</h1>
+  <p>Usa el adaptador blockchain con tu MetaMask. Solo lee datos: no envía transacciones ni pide claves.</p>
+
+  <button type="button" id="conectar">Conectar</button>
+  <button type="button" id="desconectar">Desconectar</button>
+  <button type="button" id="cambiar-red">Cambiar a Sepolia</button>
+  <button type="button" id="actualizar">Actualizar datos</button>
+
+  <p id="error" role="alert"></p>
+
+  <dl>
+    <dt>Cuenta</dt><dd id="cuenta">—</dd>
+    <dt>Red</dt><dd id="red">—</dd>
+    <dt>Saldo</dt><dd id="saldo">—</dd>
+    <dt>Hora del último bloque</dt><dd id="hora">—</dd>
+  </dl>
+
+  <h2>Avisos recibidos</h2>
+  <ul id="avisos"></ul>
+
+  <script type="module" src="./wallet.js"></script>
+</body>
+</html>

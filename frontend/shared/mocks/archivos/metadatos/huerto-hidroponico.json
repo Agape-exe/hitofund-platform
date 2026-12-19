@@ -1,0 +1,11 @@
+{
+  "aviso": "Metadatos FICTICIOS del modo simulación de HitoFund",
+  "version": 1,
+  "titulo": "Huerto urbano hidropónico",
+  "descripcion": "Huerto hidropónico en azotea para abastecer a una cafetería del centro de Trujillo.",
+  "hitos": [
+    { "entregable": "Estructura NFT instalada", "criterio": "Fotos de los canales, la bomba y el temporizador funcionando." },
+    { "entregable": "Primera cosecha", "criterio": "Video del sistema de riego funcionando y fotos de la cosecha." },
+    { "entregable": "Primera venta", "criterio": "Comprobante de la primera venta a la cafetería." }
+  ]
+}

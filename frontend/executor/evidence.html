@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presentar Evidencia · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Presentar Evidencia de Hito</h1>
+                <p class="hf-page-subtitle" id="ev-subtitle">
+                    Calcula la huella SHA-256 de tu archivo local y registra el enlace de Google Drive en el contrato.
+                </p>
+            </div>
+            <div class="hf-actions-row">
+                <a id="btn-back-detail" href="./index.html" class="hf-btn hf-btn-secondary hf-btn-sm">Volver al proyecto</a>
+            </div>
+        </div>
+
+        <div id="ev-status-banner" class="hf-alert" hidden></div>
+        <div id="ev-receipt" class="hf-alert hf-alert-success" hidden></div>
+
+        <section id="ev-context-card" class="hf-form-section"></section>
+
+        <form id="evidence-form" class="hf-form-section" novalidate>
+            <h2 class="hf-section-title">1. Archivo local y cálculo SHA-256 (Web Crypto API)</h2>
+            <p class="hf-help" style="margin-top: 0;">
+                El archivo no se sube a la blockchain. Se leen sus bytes originales en el navegador para obtener el hash SHA-256 de 32 bytes.
+                <strong>Importante:</strong> El hash verifica que el archivo no haya sido alterado, pero no garantiza la veracidad del contenido ni la disponibilidad del enlace de Drive.
+            </p>
+
+            <div class="hf-field" style="margin-bottom: 1rem;">
+                <label class="hf-label" for="ev-file">Seleccionar archivo de evidencia *</label>
+                <input id="ev-file" class="hf-input" type="file" required>
+                <span class="hf-help" id="ev-file-limit-info">Tamaño máximo permitido para cálculo SHA-256 en el navegador: 50 MiB.</span>
+                <span class="hf-field-error" id="err-file"></span>
+            </div>
+
+            <div id="ev-hash-box" class="hf-alert hf-alert-info" hidden>
+                <div><strong>Hash SHA-256 calculado:</strong> <span id="ev-hash-value" class="hf-mono"></span></div>
+                <div style="font-size: 0.82rem; margin-top: 0.25rem;" id="ev-file-meta"></div>
+            </div>
+
+            <h2 class="hf-section-title" style="margin-top: 1.25rem;">2. Enlace compartido en Google Drive</h2>
+            <div class="hf-field" style="margin-bottom: 1rem;">
+                <label class="hf-label" for="ev-drive-url">Enlace de Google Drive del mismo archivo *</label>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <input id="ev-drive-url" class="hf-input" style="flex: 1; min-width: 240px;" type="url" placeholder="https://drive.google.com/file/d/.../view?usp=sharing" required>
+                    <a id="ev-open-drive" href="#" target="_blank" rel="noopener noreferrer" class="hf-btn hf-btn-secondary hf-btn-sm" aria-disabled="true">
+                        Abrir enlace
+                    </a>
+                </div>
+                <span class="hf-field-error" id="err-url"></span>
+            </div>
+
+            <div class="hf-actions-row" style="justify-content: flex-end;">
+                <button type="submit" id="btn-submit-evidence" class="hf-btn hf-btn-primary">
+                    Presentar evidencia
+                </button>
+            </div>
+        </form>
+    </main>
+
+    <script type="module" src="./js/evidence.js"></script>
+</body>
+</html>

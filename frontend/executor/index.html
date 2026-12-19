@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel del Ejecutor · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Panel del Ejecutor</h1>
+                <p class="hf-page-subtitle" id="executor-identity">
+                    Gestiona tus proyectos, hitos, pagos recibidos y entregas de evidencia.
+                </p>
+            </div>
+            <div class="hf-actions-row">
+                <button type="button" id="btn-reset-mock" class="hf-btn hf-btn-secondary hf-btn-sm">
+                    Reiniciar datos de ejemplo
+                </button>
+                <a href="./create-project.html" class="hf-btn hf-btn-primary">
+                    + Nuevo proyecto
+                </a>
+            </div>
+        </div>
+
+        <div id="wallet-warning" class="hf-alert hf-alert-warning" hidden>
+            <strong>Billetera desconectada:</strong> Selecciona o conecta una cuenta de ejecutor en la barra superior para consultar y gestionar tus proyectos.
+        </div>
+
+        <section class="hf-grid-kpi" aria-label="Resumen del ejecutor">
+            <article class="hf-card">
+                <div class="hf-kpi-label">Mis proyectos</div>
+                <div class="hf-kpi-value" id="kpi-total">0</div>
+                <div class="hf-kpi-sub" id="kpi-activos">0 en ejecución</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Financiación recibida</div>
+                <div class="hf-kpi-value" id="kpi-recaudado">0 htPEN</div>
+                <div class="hf-kpi-sub">Custodiado o liberado en contratos</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Pagos recibidos</div>
+                <div class="hf-kpi-value" id="kpi-pagado">0 htPEN</div>
+                <div class="hf-kpi-sub">Desembolsado por hitos aprobados</div>
+            </article>
+            <article class="hf-card">
+                <div class="hf-kpi-label">Atención requerida</div>
+                <div class="hf-kpi-value" id="kpi-atencion">0</div>
+                <div class="hf-kpi-sub">Hitos pendientes o rechazados</div>
+            </article>
+        </section>
+
+        <section class="hf-form-section" style="padding: 0.9rem 1.15rem;">
+            <div class="hf-form-grid" style="align-items: end;">
+                <div class="hf-field">
+                    <label class="hf-label" for="filter-estado">Filtrar por estado</label>
+                    <select id="filter-estado" class="hf-select">
+                        <option value="all">Todos los estados</option>
+                        <option value="0">Esperando verificador</option>
+                        <option value="1">Financiando</option>
+                        <option value="2">En ejecución</option>
+                        <option value="3">Completado</option>
+                        <option value="4">Anulado</option>
+                        <option value="5">Fallido</option>
+                        <option value="6">Cancelado</option>
+                    </select>
+                </div>
+                <div class="hf-field">
+                    <label class="hf-label" for="filter-busqueda">Buscar por título</label>
+                    <input id="filter-busqueda" class="hf-input" type="search" placeholder="Ej. Robot velocista...">
+                </div>
+            </div>
+        </section>
+
+        <section id="projects-container" class="hf-projects-grid" aria-live="polite"></section>
+    </main>
+
+    <script type="module" src="./js/dashboard.js"></script>
+</body>
+</html>

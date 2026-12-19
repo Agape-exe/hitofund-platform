@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crear Proyecto · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title">Crear y Publicar Proyecto</h1>
+                <p class="hf-page-subtitle">
+                    Define el alcance, los hitos (1 a 10), genera los metadatos JSON con SHA-256 y publica en estado <strong>Esperando verificador</strong>.
+                </p>
+            </div>
+            <div class="hf-actions-row">
+                <button type="button" id="btn-load-example" class="hf-btn hf-btn-secondary hf-btn-sm">
+                    Cargar ejemplo: Robot velocista
+                </button>
+                <a href="./index.html" class="hf-btn hf-btn-secondary hf-btn-sm">Volver al panel</a>
+            </div>
+        </div>
+
+        <div id="form-global-errors" class="hf-alert hf-alert-danger" hidden></div>
+        <div id="publish-receipt" class="hf-alert hf-alert-success" hidden></div>
+
+        <form id="create-project-form" novalidate>
+            <!-- Sección 1: Información General -->
+            <section class="hf-form-section">
+                <h2 class="hf-section-title">1. Información general</h2>
+                <div class="hf-form-grid">
+                    <div class="hf-field">
+                        <label class="hf-label" for="titulo">Título del proyecto *</label>
+                        <input id="titulo" name="titulo" class="hf-input" type="text" placeholder="Ej. Robot velocista autónomo" required>
+                        <span class="hf-field-error" data-error-for="titulo"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="categoria">Categoría *</label>
+                        <select id="categoria" name="categoria" class="hf-select" required>
+                            <option value="">Selecciona una categoría</option>
+                            <option value="0">Innovación empresarial</option>
+                            <option value="1">Universitario</option>
+                            <option value="2">Independiente</option>
+                            <option value="3">Social</option>
+                        </select>
+                        <span class="hf-field-error" data-error-for="categoria"></span>
+                    </div>
+
+                    <div class="hf-field hf-field-full">
+                        <label class="hf-label" for="descripcion">Descripción del proyecto *</label>
+                        <textarea id="descripcion" name="descripcion" class="hf-textarea" rows="3" placeholder="Describe el objetivo, alcance y entregables principales del proyecto..." required></textarea>
+                        <span class="hf-field-error" data-error-for="descripcion"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="meta">Meta total (htPEN) *</label>
+                        <input id="meta" name="meta" class="hf-input" type="text" inputmode="decimal" placeholder="Ej. 2400" required>
+                        <span class="hf-help">Token de 6 decimales. No se usan flotantes.</span>
+                        <span class="hf-field-error" data-error-for="meta"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="verificadorDireccion">Dirección Ethereum del verificador *</label>
+                        <input id="verificadorDireccion" name="verificadorDireccion" class="hf-input hf-mono" type="text" placeholder="0x..." required>
+                        <span class="hf-help">Debe ser distinta a la billetera del ejecutor conectado.</span>
+                        <span class="hf-field-error" data-error-for="verificadorDireccion"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="fechaLimiteAceptacion">Límite para aceptación del verificador *</label>
+                        <input id="fechaLimiteAceptacion" name="fechaLimiteAceptacion" class="hf-input" type="datetime-local" required>
+                        <span class="hf-field-error" data-error-for="fechaLimiteAceptacion"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="fechaLimiteFinanciacion">Fecha límite de financiación *</label>
+                        <input id="fechaLimiteFinanciacion" name="fechaLimiteFinanciacion" class="hf-input" type="datetime-local" required>
+                        <span class="hf-field-error" data-error-for="fechaLimiteFinanciacion"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="plazoRevisionDias">Plazo de revisión por hito (días) *</label>
+                        <input id="plazoRevisionDias" name="plazoRevisionDias" class="hf-input" type="number" min="1" max="90" value="5" required>
+                        <span class="hf-field-error" data-error-for="plazoRevisionSegundos"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="ejecutorNombre">Nombre del ejecutor *</label>
+                        <input id="ejecutorNombre" name="ejecutorNombre" class="hf-input" type="text" placeholder="Ej. Club de Mecatrónica Ejemplo" required>
+                        <span class="hf-field-error" data-error-for="ejecutorNombre"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="ejecutorOrganizacion">Organización del ejecutor *</label>
+                        <input id="ejecutorOrganizacion" name="ejecutorOrganizacion" class="hf-input" type="text" placeholder="Ej. Facultad de Ingeniería Ejemplo" required>
+                        <span class="hf-field-error" data-error-for="ejecutorOrganizacion"></span>
+                    </div>
+
+                    <div class="hf-field">
+                        <label class="hf-label" for="ejecutorDireccion">Cuenta ejecutora conectada</label>
+                        <input id="ejecutorDireccion" name="ejecutorDireccion" class="hf-input hf-mono" type="text" readonly>
+                        <span class="hf-field-error" data-error-for="ejecutorDireccion"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Sección 2: Hitos -->
+            <section class="hf-form-section">
+                <div class="hf-card-top" style="margin-bottom: 0.75rem;">
+                    <h2 class="hf-section-title" style="border: none; margin: 0; padding: 0;">
+                        2. Hitos y criterios de aceptación (1 a 10)
+                    </h2>
+                    <button type="button" id="btn-add-milestone" class="hf-btn hf-btn-secondary hf-btn-sm">
+                        + Agregar hito
+                    </button>
+                </div>
+
+                <div id="milestones-summary" class="hf-alert hf-alert-info">
+                    Calculando distribución de hitos...
+                </div>
+
+                <div id="milestones-container"></div>
+                <span class="hf-field-error" data-error-for="hitos"></span>
+                <span class="hf-field-error" data-error-for="hitosSuma"></span>
+            </section>
+
+            <!-- Sección 3: Metadatos JSON, SHA-256 y GitHub Gist -->
+            <section class="hf-form-section">
+                <h2 class="hf-section-title">3. Metadatos JSON, huella SHA-256 y GitHub Gist</h2>
+                <ol class="hf-help" style="margin-top: 0;">
+                    <li>Genera el JSON exacto de metadatos y calcula su SHA-256 mediante Web Crypto API.</li>
+                    <li>Descarga el archivo. No lo abras ni lo edites: si cambia un solo byte, el hash deja de coincidir.</li>
+                    <li>En la carpeta de la descarga, publícalo con <code>gh gist create hitofund-metadata.json</code>.</li>
+                    <li>Abre el Gist, pulsa <strong>Raw</strong> y pega aquí esa URL (<code>https://gist.githubusercontent.com/...</code>).</li>
+                </ol>
+                <p class="hf-help">
+                    <strong>Cualquiera que tenga el enlace puede leer el archivo: usa solo datos ficticios.</strong>
+                    <em>El hash verifica la integridad de los bytes, pero no garantiza la veracidad del contenido ni la disponibilidad futura del enlace.</em>
+                </p>
+
+                <div class="hf-actions-row" style="margin-bottom: 1rem;">
+                    <button type="button" id="btn-generate-metadata" class="hf-btn hf-btn-secondary">
+                        Generar metadatos JSON y calcular SHA-256
+                    </button>
+                    <button type="button" id="btn-download-metadata" class="hf-btn hf-btn-secondary" disabled>
+                        Descargar hitofund-metadata.json
+                    </button>
+                </div>
+
+                <div id="metadata-preview-box" hidden style="margin-bottom: 1rem;">
+                    <div class="hf-alert hf-alert-success" style="margin-bottom: 0.75rem;">
+                        <div><strong>Hash SHA-256 (bytes32):</strong> <span id="metadata-hash-output" class="hf-mono"></span></div>
+                        <div style="font-size: 0.82rem; margin-top: 0.25rem;">
+                            Tamaño exacto: <span id="metadata-bytes-output"></span> bytes UTF-8.
+                        </div>
+                    </div>
+                    <label class="hf-label" for="metadata-json-preview">JSON exacto (congelado para registro):</label>
+                    <textarea id="metadata-json-preview" class="hf-textarea hf-mono" rows="7" readonly></textarea>
+                </div>
+
+                <div class="hf-field">
+                    <label class="hf-label" for="metadatosURI">URL "Raw" del Gist con los metadatos *</label>
+                    <input id="metadatosURI" name="metadatosURI" class="hf-input" type="url" placeholder="https://gist.githubusercontent.com/usuario/.../raw/.../hitofund-metadata.json" required>
+                    <span class="hf-field-error" data-error-for="metadatosURI"></span>
+                </div>
+            </section>
+
+            <!-- Sección 4: Publicación -->
+            <section class="hf-form-section">
+                <div class="hf-actions-row" style="justify-content: space-between; align-items: center;">
+                    <div class="hf-help">
+                        Al publicar, se validarán todos los campos y se enviará la transacción <code>crearProyecto()</code>.
+                    </div>
+                    <button type="submit" id="btn-publish" class="hf-btn hf-btn-primary">
+                        Publicar proyecto
+                    </button>
+                </div>
+            </section>
+        </form>
+    </main>
+
+    <script type="module" src="./js/create-project.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+EVIDENCIA FICTICIA · HitoFund (modo simulación)
+Proyecto: App de tutorías entre pares
+Hito 1: Prototipo navegable
+
+- Prototipo de 12 pantallas validado con 8 estudiantes.
+- Enlace al prototipo: carpeta compartida del equipo.
+
+Este archivo no tiene valor real. Existe para probar la verificación SHA-256.
