@@ -11,7 +11,7 @@ evidencia de cada hito y consulta lo que ya decidió.
 |---|---|---|
 | Mis encargos | `index.html` | Proyectos en los que la cuenta es verificador, en tres grupos: esperan aceptación, con un hito por revisar y el resto. |
 | Encargo | `assigned-project.html?id=N` | Descripción, hitos, criterios y datos del proyecto; aceptar o rechazar, o cerrar el encargo si venció el plazo de aceptación. Avisa si la cuenta también es ejecutor o aportante. |
-| Revisar hito | `review.html?id=N` | Entrega del hito actual, comprobación del SHA-256 del archivo, y aprobar (paga al ejecutor) o rechazar con motivo. |
+| Revisar hito | `review.html?id=N` | Entrega del hito actual, comprobación del SHA-256 del archivo, y aprobar (paga al ejecutor) o rechazar con motivo. Si vence la revisión o el plazo de entrega, permite cancelar el proyecto. |
 | Historial | `history.html` | Decisiones de la cuenta: encargos aceptados y rechazados, hitos aprobados (con el monto pagado) y rechazados (con el motivo). |
 
 ### Historial
@@ -49,6 +49,7 @@ directamente. Funciones de la interfaz que usan:
 | Lecturas | `misProyectos`, `obtenerProyecto`, `obtenerHitos`, `obtenerAportes`, `obtenerHistorial` |
 | Encargo | `aceptarVerificador`, `rechazarEncargo`, `resolverAceptacionVencida` |
 | Revisión | `aprobarHito`, `rechazarHito` |
+| Cancelación por vencimiento | `hayVencimiento`, `cancelar` |
 
 Además reutilizan:
 
@@ -69,6 +70,9 @@ Además reutilizan:
   solo se muestran si su SHA-256 coincide con `metadatosHash`. Si no se pueden verificar, para aprobar
   hay que marcar además que se entiende y se quiere aprobar de todos modos.
 - **Aprobar pide confirmación** con el monto y la dirección del ejecutor.
+- **Cancelar solo aparece cuando corresponde**: cuenta del verificador designado y `hayVencimiento`
+  verdadero. Pide confirmación con el saldo que podrán retirar los aportantes. Si venció la entrega sin
+  evidencia presentada, se llega desde el detalle del encargo.
 - **Se vuelve a leer antes de firmar.** Si cambió el estado, el intento o el hash desde que se abrió la
   página, no se firma nada. Las reglas definitivas las aplica el contrato.
 - **Montos en `bigint`** y texto de usuario (títulos, entregables, motivos) escapado antes de mostrarlo.
@@ -124,7 +128,7 @@ node --test "tests/verifier/*.test.mjs"
 ```
 
 - `verifier-encargos.test.mjs` (11): grupos del panel, permisos, aceptar, rechazar, plazos y conflicto de intereses.
-- `verifier-revision.test.mjs` (12): integridad, requisitos para aprobar, pago, rechazo y reenvío, plazos y datos cambiados.
+- `verifier-revision.test.mjs` (17): integridad, requisitos para aprobar, pago, rechazo y reenvío, plazos, datos cambiados y cancelación por vencimiento.
 - `verifier-historial.test.mjs` (8): proyectos de la cuenta, los cuatro tipos de decisión, orden, filtros,
   anulación por plazo e historial vacío.
 
@@ -140,4 +144,6 @@ node --test "tests/verifier/*.test.mjs"
 - La pantalla no descarga la evidencia: el verificador debe bajarla y seleccionarla a mano.
 - Los metadatos pueden verse en un navegador y no en otro: primero se usa la copia local que guarda quien
   creó el proyecto y, si no existe, se descarga `metadatosURI`.
-- No hay pruebas automáticas de navegador ni de extremo a extremo; las pantallas se comprobaron a mano.
+- No hay pruebas automáticas de navegador: las de `tests/e2e/` recorren la lógica con el adaptador mock,
+  y las pantallas se comprobaron a mano.
+- La cancelación por vencimiento no se probó en Sepolia.
