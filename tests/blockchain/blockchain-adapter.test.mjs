@@ -35,18 +35,44 @@ function crearProveedorMock({ chainId = "0xaa36a7", cuentas = [EJECUTOR] } = {})
     };
 }
 
-function crearEthersMock({ modoFallo = null } = {}) {
+class ProveedorContratosMock {
+    async getNetwork() { return { chainId: 11155111n }; }
+    async getCode() { return "0x6000"; }
+}
+
+class ContratoValidacionMock {
+    async token() { return TOKEN_DEMO; }
+    async decimals() { return 6n; }
+    async symbol() { return "htPEN"; }
+}
+
+function crearEthersMock({ modoFallo = null, logsCreacion, logsApproval = [], alConsultarTotal = () => {}, validacion = {} } = {}) {
+    const registrar = (llamada) => validacion.llamadas?.push(llamada);
     class FakeInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
-    class FakeProvider {
+    class FakeProvider extends ProveedorContratosMock {
+        async getNetwork() { registrar("red"); return { chainId: validacion.red ?? 11155111n }; }
+        async getCode(dir) {
+            registrar(`codigo:${dir}`);
+            if (validacion.errorRpc) throw validacion.errorRpc;
+            return validacion.sinCodigo === dir ? "0x" : super.getCode();
+        }
         async getSigner() { return { getAddress: async () => EJECUTOR }; }
         async getBlock() { return { timestamp: 1800000100 }; }
     }
-    class FakeContract {
-        async balanceOf() { return 5000_000000n; }
-        async totalProyectos() { return 1n; }
+    class FakeContract extends ContratoValidacionMock {
+        async token() { registrar("token()"); return validacion.tokenVinculado ?? super.token(); }
+        async decimals() { registrar("decimals()"); return validacion.decimales ?? super.decimals(); }
+        async symbol() { registrar("symbol()"); return validacion.simbolo ?? super.symbol(); }
+        async balanceOf() { registrar("balanceOf"); return 5000_000000n; }
+        async allowance() { registrar("allowance"); return 100n; }
+        async puedeUsarFaucet() { registrar("puedeUsarFaucet"); return true; }
+        async proximoFaucet() { return 0n; }
+        async CANTIDAD_FAUCET() { return 5000_000000n; }
+        async totalProyectos() { alConsultarTotal(); return 42n; }
         async obtenerProyecto(id) {
+            registrar("obtenerProyecto");
             return {
                 id,
                 ejecutor: EJECUTOR,
@@ -83,6 +109,7 @@ function crearEthersMock({ modoFallo = null } = {}) {
             }];
         }
         async crearProyecto() {
+            registrar("crearProyecto");
             if (modoFallo === "rechazo") throw Object.assign(new Error("user rejected"), { code: "ACTION_REJECTED" });
             if (modoFallo === "revert") throw Object.assign(new Error("revert"), { reason: "Solo el ejecutor" });
             return {
@@ -91,7 +118,8 @@ function crearEthersMock({ modoFallo = null } = {}) {
                     status: 1,
                     blockNumber: 12345,
                     hash: TX_HASH,
-                    logs: [{
+                    logs: logsCreacion ?? [{
+                        address: CONTRATO_DEMO,
                         _parsed: {
                             name: "ProyectoCreado",
                             args: { id: 1n, ejecutor: EJECUTOR, verificador: VERIFICADOR, meta: 2400_000000n, categoria: 1n }
@@ -109,6 +137,7 @@ function crearEthersMock({ modoFallo = null } = {}) {
                     blockNumber: 12346,
                     hash: TX_HASH,
                     logs: [{
+                        address: CONTRATO_DEMO,
                         _parsed: {
                             name: "EvidenciaPresentada",
                             args: { id: 1n, indiceHito: 0n, enlace: "https://drive.google.com/file/d/ev/view", hash: HASH_DEMO, intento: 1n }
@@ -116,6 +145,14 @@ function crearEthersMock({ modoFallo = null } = {}) {
                     }]
                 })
             };
+        }
+        async approve() {
+            registrar("approve");
+            return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 12347, hash: TX_HASH, logs: logsApproval }) };
+        }
+        async faucet() {
+            registrar("faucet");
+            return { hash: TX_HASH, wait: async () => ({ status: 1, blockNumber: 12348, hash: TX_HASH, logs: [] }) };
         }
     }
     return async () => ({
@@ -125,6 +162,171 @@ function crearEthersMock({ modoFallo = null } = {}) {
         Interface: FakeInterface
     });
 }
+
+const DATOS_CREACION = {
+    titulo: "Test", categoria: "Social", verificador: VERIFICADOR, meta: 1000n,
+    fechaLimiteAceptacion: 1800010000, fechaLimiteFinanciacion: 1800020000, plazoRevision: 86400,
+    metadatosURI: "https://example.com/metadata.json", metadatosHash: HASH_DEMO
+};
+const HITOS_CREACION = [{ entregable: "H1", monto: 1000n, fechaLimite: 1800030000 }];
+
+test("Riesgo 1: crearProyecto conserva el hash si el recibo confirmado carece de ProyectoCreado", async () => {
+    const prov = crearProveedorMock();
+    let consultasTotal = 0;
+    let hashEnviado;
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({ logsCreacion: [], alConsultarTotal: () => { consultasTotal++; } }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO }
+    });
+
+    await assert.rejects(() => api.crearProyecto(DATOS_CREACION, HITOS_CREACION, {
+        alEnviar: (hash) => { hashEnviado = hash; }
+    }), (error) => {
+        assert.equal(error.origen, "adaptador");
+        assert.equal(error.hash, TX_HASH);
+        assert.match(error.mensaje, /ProyectoCreado/);
+        assert.ok(error.mensaje.includes(TX_HASH));
+        assert.match(error.mensaje, /Etherscan/);
+        return true;
+    });
+    assert.equal(hashEnviado, TX_HASH);
+    assert.equal(consultasTotal, 0);
+});
+
+test("Riesgo 2: ejecutarTx solo interpreta eventos del contrato correspondiente, sin distinguir mayúsculas", async () => {
+    const prov = crearProveedorMock();
+    const OTRO_CONTRATO = "0x9999999999999999999999999999999999999999";
+    const logCreacion = (address, id) => ({ address, _parsed: { name: "ProyectoCreado", args: { id } } });
+    const logApproval = (address, value) => ({ address, _parsed: { name: "Approval", args: { value } } });
+    const mayusculas = (dir) => "0x" + dir.slice(2).toUpperCase();
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({
+            logsCreacion: [logCreacion(OTRO_CONTRATO, 99n), logCreacion(TOKEN_DEMO, 98n),
+                logCreacion(undefined, 97n), logCreacion(mayusculas(CONTRATO_DEMO), 7n)],
+            logsApproval: [logApproval(CONTRATO_DEMO, 99n), logApproval(OTRO_CONTRATO, 98n),
+                logApproval("malformada", 97n), logApproval(mayusculas(TOKEN_DEMO), 25n)]
+        }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO }
+    });
+
+    const creacion = await api.crearProyecto(DATOS_CREACION, HITOS_CREACION);
+    assert.equal(creacion.id, 7);
+    assert.deepEqual(creacion.eventos.map((e) => e.datos.id), [7]);
+    const autorizacion = await api.autorizarTokens(25n);
+    assert.deepEqual(autorizacion.eventos.map((e) => e.datos.value), [25n]);
+});
+
+function apiParaValidacion(validacion, contratos = { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, rpcLectura: "https://rpc.example" }, proveedor = crearProveedorMock()) {
+    return crearAdaptadorBlockchain({
+        obtenerProveedor: () => proveedor,
+        ethers: crearEthersMock({ validacion }),
+        almacenamiento: crearStorageMemoria(),
+        contratos
+    });
+}
+
+test("Riesgo 3: las lecturas y escrituras bloquean configuraciones incompatibles en Sepolia", async () => {
+    const casos = [
+        [{ sinCodigo: CONTRATO_DEMO }, /hitoFund.*código/i],
+        [{ sinCodigo: TOKEN_DEMO }, /token.*código/i],
+        [{ tokenVinculado: VERIFICADOR }, /HitoFund\.token\(\)/],
+        [{ decimales: 18n }, /6 decimales/],
+        [{ simbolo: "PEN" }, /htPEN/]
+    ];
+    for (const [config, mensaje] of casos) {
+        const validacion = { ...config, llamadas: [] };
+        const api = apiParaValidacion(validacion);
+        for (const operar of [() => api.obtenerProyecto(1), () => api.obtenerAllowance(),
+            () => api.crearProyecto(DATOS_CREACION, HITOS_CREACION), () => api.autorizarTokens(25n)]) {
+            await assert.rejects(operar, (error) => {
+                assert.equal(error.origen, "adaptador");
+                assert.match(error.mensaje, mensaje);
+                return true;
+            });
+        }
+        assert.ok(!validacion.llamadas.some((l) => ["obtenerProyecto", "allowance", "crearProyecto", "approve"].includes(l)));
+    }
+});
+
+test("Riesgo 3: saldo, estado y faucet solo validan el token, incluso sin HitoFund", async () => {
+    const validacion = { llamadas: [], sinCodigo: CONTRATO_DEMO };
+    const api = apiParaValidacion(validacion, { hitoFund: "", token: TOKEN_DEMO });
+    assert.equal(await api.obtenerSaldoToken(), 5000_000000n);
+    assert.equal((await api.estadoFaucet()).puedeUsar, true);
+    assert.equal((await api.solicitarFaucet()).hash, TX_HASH);
+    assert.deepEqual(validacion.llamadas.filter((l) => l.startsWith("codigo:") || l.endsWith("()")),
+        [`codigo:${TOKEN_DEMO}`, "decimals()", "symbol()"]);
+    await assert.rejects(() => api.obtenerAllowance(), { codigo: "NO_IMPLEMENTADO" });
+    await assert.rejects(() => api.autorizarTokens(25n), { codigo: "NO_IMPLEMENTADO" });
+
+    const invalido = apiParaValidacion({ decimales: 18n }, { token: TOKEN_DEMO });
+    await assert.rejects(() => invalido.obtenerSaldoToken(), /6 decimales/);
+    await assert.rejects(() => invalido.estadoFaucet(), /6 decimales/);
+    await assert.rejects(() => invalido.solicitarFaucet(), /6 decimales/);
+});
+
+test("Riesgo 3: comparte verificaciones exitosas entre operaciones simultáneas, lecturas y escrituras", async () => {
+    const validacion = { llamadas: [], tokenVinculado: TOKEN_DEMO.toUpperCase().replace("0X", "0x") };
+    const api = apiParaValidacion(validacion);
+    await Promise.all([api.obtenerSaldoToken(), api.obtenerProyecto(1), api.obtenerAllowance()]);
+    await api.autorizarTokens(25n);
+    await api.crearProyecto(DATOS_CREACION, HITOS_CREACION);
+    const comprobaciones = validacion.llamadas.filter((l) => l === "red" || l.startsWith("codigo:") || l.endsWith("()"));
+    assert.deepEqual(comprobaciones.sort(), ["red", `codigo:${TOKEN_DEMO}`, `codigo:${CONTRATO_DEMO}`, "decimals()", "symbol()", "token()"].sort());
+});
+
+test("Riesgo 3: reintenta una verificación fallida por configuración o RPC", async () => {
+    const validacion = { llamadas: [], errorRpc: new Error("RPC timeout"), simbolo: "PEN", tokenVinculado: VERIFICADOR };
+    const api = apiParaValidacion(validacion);
+    await assert.rejects(() => api.obtenerSaldoToken(), /RPC timeout/);
+    delete validacion.errorRpc;
+    await assert.rejects(() => api.obtenerSaldoToken(), /htPEN/);
+    validacion.simbolo = "htPEN";
+    assert.equal(await api.obtenerSaldoToken(), 5000_000000n);
+    await assert.rejects(() => api.obtenerProyecto(1), /HitoFund\.token\(\)/);
+    validacion.tokenVinculado = TOKEN_DEMO;
+    assert.equal((await api.obtenerProyecto(1)).id, 1);
+    assert.equal(validacion.llamadas.filter((l) => l === `codigo:${TOKEN_DEMO}`).length, 3);
+    assert.equal(validacion.llamadas.filter((l) => l === "token()").length, 2);
+});
+
+test("Riesgo 3: las lecturas públicas verifican Sepolia y los contratos mediante su propio proveedor", async () => {
+    const validacion = { llamadas: [], red: 1n };
+    const api = apiParaValidacion(validacion, { token: TOKEN_DEMO, rpcLectura: "https://rpc.example" }, null);
+    await assert.rejects(() => api.obtenerSaldoToken(EJECUTOR), { codigo: "RED_INCORRECTA" });
+    validacion.red = 11155111n;
+    assert.equal(await api.obtenerSaldoToken(EJECUTOR), 5000_000000n);
+    assert.ok(validacion.llamadas.includes(`codigo:${TOKEN_DEMO}`));
+});
+
+test("Riesgo 3: una verificación exitosa no se reutiliza con otro proveedor ni otra dirección", async () => {
+    const validacion = { llamadas: [] };
+    let proveedor = crearProveedorMock();
+    const contratos = { token: TOKEN_DEMO, rpcLectura: "https://rpc.example" };
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => proveedor,
+        ethers: crearEthersMock({ validacion }),
+        almacenamiento: crearStorageMemoria(),
+        contratos
+    });
+    await api.obtenerSaldoToken(EJECUTOR);
+
+    proveedor = null;
+    validacion.sinCodigo = TOKEN_DEMO;
+    await assert.rejects(() => api.obtenerSaldoToken(EJECUTOR), /token.*código/i);
+    delete validacion.sinCodigo;
+    await api.obtenerSaldoToken(EJECUTOR);
+
+    contratos.token = VERIFICADOR;
+    validacion.sinCodigo = VERIFICADOR;
+    await assert.rejects(() => api.obtenerSaldoToken(EJECUTOR), /token.*código/i);
+    assert.equal(validacion.llamadas.filter((l) => l === `codigo:${TOKEN_DEMO}`).length, 3);
+    assert.equal(validacion.llamadas.filter((l) => l === `codigo:${VERIFICADOR}`).length, 1);
+});
 
 test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO sin simular éxito", async () => {
     const prov = crearProveedorMock({ cuentas: [] });
@@ -268,12 +470,12 @@ test("AUD-01: obtenerHistorial combina eventos HitoFund y Token por intervalos, 
     class HistInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
-    class HistProvider {
+    class HistProvider extends ProveedorContratosMock {
         async getBlockNumber() { return 12; }
         async getBlock(num) { return { timestamp: 1800000000 + Number(num) * 10 }; }
     }
-    class HistContract {
-        constructor(dir) { this.dir = dir; }
+    class HistContract extends ContratoValidacionMock {
+        constructor(dir) { super(); this.dir = dir; }
         async queryFilter(filtro, desde, hasta) {
             rangosConsultados.push({ dir: this.dir, filtro, desde, hasta });
             if (this.dir === CONTRATO_DEMO && desde <= 5 && hasta >= 5) {
@@ -319,10 +521,10 @@ test("AUD-01: obtenerHistorial combina eventos HitoFund y Token por intervalos, 
 
 test("AUD-01: obtenerHistorial falla explícitamente ante error RPC sin devolver datos parciales", async () => {
     const prov = crearProveedorMock();
-    class ErrProvider {
+    class ErrProvider extends ProveedorContratosMock {
         async getBlockNumber() { return 10; }
     }
-    class ErrContract {
+    class ErrContract extends ContratoValidacionMock {
         async queryFilter() { throw new Error("RPC block range exceeded"); }
     }
     const api = crearAdaptadorBlockchain({
@@ -339,13 +541,13 @@ test("AUD-02 y AUD-03: validación de hitos, traducción de errores en obtenerRo
     let cuentaSigner = EJECUTOR;
     let cuentaSolicitada = null;
 
-    class SecProvider {
+    class SecProvider extends ProveedorContratosMock {
         async getSigner(addr) {
             cuentaSolicitada = addr;
             return { getAddress: async () => cuentaSigner };
         }
     }
-    class SecContract {
+    class SecContract extends ContratoValidacionMock {
         async obtenerProyecto(id) {
             return {
                 id, ejecutor: EJECUTOR, verificador: VERIFICADOR, titulo: "T", categoria: 0n,
@@ -392,11 +594,11 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
     class RoleInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
-    class RoleProvider {
+    class RoleProvider extends ProveedorContratosMock {
         async getSigner() { return { getAddress: async () => EJECUTOR }; }
         async getBlock() { return { timestamp: 1800000200 }; }
     }
-    class RoleContract {
+    class RoleContract extends ContratoValidacionMock {
         async totalProyectos() { return 5n; }
         async obtenerProyecto(id) {
             enVuelo += 1;
@@ -417,7 +619,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 2, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "AporteRealizado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n, recaudado: 500_000000n } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "AporteRealizado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n, recaudado: 500_000000n } } }]
                 })
             };
         }
@@ -426,7 +628,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 3, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "HitoAprobado", args: { id: 1n, indiceHito: 0n, monto: 500_000000n, ejecutor: EJECUTOR } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "HitoAprobado", args: { id: 1n, indiceHito: 0n, monto: 500_000000n, ejecutor: EJECUTOR } } }]
                 })
             };
         }
@@ -437,7 +639,7 @@ test("AUD-05 y roles adicionales: listarProyectos con concurrencia controlada y 
                 hash: TX_HASH,
                 wait: async () => ({
                     status: 1, blockNumber: 6, hash: TX_HASH,
-                    logs: [{ _parsed: { name: "ReembolsoRetirado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n } } }]
+                    logs: [{ address: CONTRATO_DEMO, _parsed: { name: "ReembolsoRetirado", args: { id: 1n, aportante: EJECUTOR, monto: 500_000000n } } }]
                 })
             };
         }
@@ -479,7 +681,7 @@ test("AUD-3-02: obtenerEstadoTransaccion en adaptador blockchain distingue pendi
     class TxInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
-    class TxProvider {
+    class TxProvider extends ProveedorContratosMock {
         async getTransactionReceipt() {
             if (errorRpc) throw errorRpc;
             return reciboSimulado;
@@ -492,7 +694,7 @@ test("AUD-3-02: obtenerEstadoTransaccion en adaptador blockchain distingue pendi
 
     const api = crearAdaptadorBlockchain({
         obtenerProveedor: () => prov,
-        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: class {}, Interface: TxInterface }),
+        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: ContratoValidacionMock, Interface: TxInterface }),
         almacenamiento: crearStorageMemoria(),
         contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
     });
@@ -554,14 +756,14 @@ test("AUD-4-01 / AUD-4-02 / AUD-4-03: obtenerEstadoTransaccion valida emisor de 
             return log._parsed ?? null;
         }
     }
-    class TxProvider {
+    class TxProvider extends ProveedorContratosMock {
         async getTransactionReceipt() { return reciboSimulado; }
         async getTransaction() { return null; }
     }
 
     const crearApi = () => crearAdaptadorBlockchain({
         obtenerProveedor: () => prov,
-        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: class {}, Interface: TxInterface }),
+        ethers: async () => ({ BrowserProvider: TxProvider, JsonRpcProvider: TxProvider, Contract: ContratoValidacionMock, Interface: TxInterface }),
         almacenamiento: crearStorageMemoria(),
         contratos: { hitoFund: contratoHitoFund, token: TOKEN_DEMO, bloqueDespliegue: 0, rpcLectura: "https://rpc.example" }
     });
