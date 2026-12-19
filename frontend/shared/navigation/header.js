@@ -86,7 +86,8 @@ export async function renderizarHeader(contenedor, opciones = {}) {
     const marcaFinal = marca ?? { texto: "HitoFund · Ejecutor", href: "./index.html" };
     const navFinal = nav ?? [
         { clave: "dashboard", texto: "Mis Proyectos", href: "./index.html" },
-        { clave: "create", texto: "Crear Proyecto", href: "./create-project.html" }
+        { clave: "create", texto: "Crear Proyecto", href: "./create-project.html" },
+        { clave: "verificador", texto: "Verificador", href: "../verifier/index.html" }
     ];
     const etiquetaNav = nav ? "Navegación principal" : "Navegación del ejecutor";
     const enlacesNav = navFinal
