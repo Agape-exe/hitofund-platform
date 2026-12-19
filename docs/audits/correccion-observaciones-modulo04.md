@@ -102,3 +102,35 @@ Se atendieron las **12 observaciones técnicas** (`1` a `11`, incluyendo `6B`) d
 
 ### Resultados finales de pruebas (`node --test`)
 - `tests/evidence/hash-and-metadata.test.mjs` + `tests/executor/executor-flow.test.mjs` + `tests/blockchain/blockchain-adapter.test.mjs`: **35/35 aprobadas** (`pass 35, fail 0`, `skipped 0`), `git diff --check` sin errores. Sin transacciones reales en Sepolia.
+
+---
+
+## 7. Correcciones de la cuarta auditoría independiente (`AUD-4-01`, `AUD-4-02`, `AUD-4-03`)
+
+### AUD-4-01 — Validación del contrato emisor de eventos en `obtenerEstadoTransaccion()`
+- **Archivo:** `frontend/shared/blockchain/adaptador-blockchain.js`
+- **Problema:** `obtenerEstadoTransaccion(hashTx)` decodificaba eventos `ProyectoCreado` de `receipt.logs` sin comprobar que `log.address` perteneciera al contrato `HitoFund` configurado para la red.
+- **Solución:** Antes de llamar a `iface.parseLog(log)`, se valida que `contratos?.hitoFund` sea una dirección válida (`esDireccionValida`) y se normaliza con `normalizarDireccion()`. Cada entrada de `receipt.logs` se filtra exigiendo `esDireccionValida(log.address) && mismaDireccion(log.address, dirHitoFund)`. Los logs de otros contratos, sin dirección válida o que fallen al decodificar se ignoran sin lanzar excepciones y sin extraer `idProyecto`.
+
+### AUD-4-02 — Validación del hash del recibo y manejo de `status === 1` sin `ProyectoCreado`
+- **Archivos:** `frontend/shared/blockchain/adaptador-blockchain.js`, `frontend/executor/js/estado-publicacion.js`, `frontend/executor/js/create-project.js`, `frontend/shared/mocks/adaptador-mock.js`
+- **Validación de hash del recibo:** En `obtenerEstadoTransaccion()`, cuando `provider.getTransactionReceipt(hashNorm)` devuelve un recibo, se comprueba `receipt.hash ?? receipt.transactionHash` mediante `esHashValido()` y `normalizarHash(...) === hashNorm`. Si el hash falta, es inválido o no coincide con `hashNorm`, el recibo se descarta devolviendo `{ estado: 'desconocida', status: null, bloque: null, idProyecto: null, hash: hashNorm, inconsistenciaRecibo: true }`, manteniendo bloqueada cualquier republicación.
+- **Manejo de `status === 1` sin evento `ProyectoCreado`:** Si `receipt.status === 1` pero no se encuentra un `ProyectoCreado` válido con `idProyecto > 0` emitido por `HitoFund`, tanto el adaptador blockchain como el mock devuelven `estado: 'confirmada_sin_evento'` (`status: 1`, `idProyecto: null`). En `estado-publicacion.js`, `consultarEstadoPendiente()` exige `Number.isInteger(res.idProyecto) && res.idProyecto > 0` para pasar a `'confirmada'`; ante `'confirmada_sin_evento'`, mantiene el estado interno `'incierta'` (`puedeReintentar: false`, `txHash` preservado) y `create-project.js` conserva deshabilitado `btnPublish` mostrando un mensaje explícito al usuario.
+
+### AUD-4-03 — Pruebas unitarias añadidas y compatibilidad Mock/Blockchain
+- **Archivos:** `tests/blockchain/blockchain-adapter.test.mjs`, `tests/executor/executor-flow.test.mjs`
+- **Cobertura añadida (9 escenarios):**
+  1. Evento `ProyectoCreado` legítimo emitido por el contrato `HitoFund` configurado.
+  2. Evento `ProyectoCreado` emitido por un contrato ajeno ignorado (`confirmada_sin_evento`, `idProyecto: null`).
+  3. Recibo `status === 1` sin evento `ProyectoCreado` (`confirmada_sin_evento`).
+  4. Recibo con `hash` distinto al consultado (`desconocida`, `inconsistenciaRecibo: true`).
+  5. Recibo sin `hash` o con `hash` malformado (`desconocida`, `inconsistenciaRecibo: true`).
+  6. Logs malformados o con error de decodificación ignorados de forma segura sin romper logs válidos.
+  7. Dirección de contrato `HitoFund` no configurada no extrae `idProyecto`.
+  8. `status === 1` sin evento en `crearControladorPublicacion()` conserva `txHash`, bloquea republicación (`puedeEnviar() === false`) y rechaza un segundo envío.
+  9. Compatibilidad del adaptador Mock al consultar una transacción confirmada cuyo evento registrado no es `ProyectoCreado` (`solicitarFaucet()`).
+
+### Resultados de pruebas y limitaciones pendientes
+- **Ejecución (`node --test tests/evidence/hash-and-metadata.test.mjs tests/executor/executor-flow.test.mjs tests/blockchain/blockchain-adapter.test.mjs`):** **37/37 aprobadas** (`pass 37, fail 0, skipped 0`).
+- **Verificación de formato (`git diff --check`):** Sin errores.
+- **Limitaciones pendientes:** No se han ejecutado transacciones reales ni pruebas de integración en Ethereum Sepolia (las direcciones de contratos desplegados y la configuración final corresponden al despliegue externo). La persistencia del `txHash` pendiente tras recargar la página sigue limitada a memoria en la pestaña actual (`AUD-3-03`).

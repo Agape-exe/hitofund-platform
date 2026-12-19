@@ -23,7 +23,7 @@ import {
   EVENTOS,
 } from '../api/contrato.js';
 import { errorPropio, errorDesdeMotivo, HitoFundError } from '../api/errores.js';
-import { normalizarDireccion, normalizarHash, mismaDireccion } from '../api/formato.js';
+import { normalizarDireccion, normalizarHash, mismaDireccion, esDireccionValida, esHashValido } from '../api/formato.js';
 import { detectarMetaMask, errorDeBilletera } from '../wallet/billetera.js';
 import { cargarEthers } from './ethers.js';
 import { CONTRATOS_SEPOLIA, ABI_HITOFUND, ABI_TOKEN } from '../../config/contratos.js';
@@ -644,20 +644,54 @@ export function crearAdaptadorBlockchain(opciones = {}) {
         const prov = await providerLectura();
         const receipt = await prov.getTransactionReceipt(hashNorm);
         if (receipt) {
+          const hashReciboRaw = receipt.hash ?? receipt.transactionHash;
+          if (!esHashValido(hashReciboRaw) || normalizarHash(hashReciboRaw) !== hashNorm) {
+            return {
+              estado: 'desconocida',
+              status: null,
+              bloque: null,
+              idProyecto: null,
+              hash: hashNorm,
+              inconsistenciaRecibo: true,
+            };
+          }
+
           if (Number(receipt.status) === 1) {
             let idProyecto = null;
-            const iface = new Interface(ABI_HITOFUND);
-            for (const log of receipt.logs || []) {
-              try {
-                const parsed = iface.parseLog(log);
-                if (parsed?.name === 'ProyectoCreado') {
-                  idProyecto = Number(parsed.args?.id ?? parsed.args?.[0]);
-                  break;
+            const dirContratoRaw = contratos?.hitoFund;
+            const dirHitoFund = esDireccionValida(dirContratoRaw) ? normalizarDireccion(dirContratoRaw) : null;
+
+            if (dirHitoFund) {
+              const iface = new Interface(ABI_HITOFUND);
+              for (const log of receipt.logs || []) {
+                if (!log || !esDireccionValida(log.address) || !mismaDireccion(log.address, dirHitoFund)) {
+                  continue;
                 }
-              } catch {
-                // Log de otro contrato
+                try {
+                  const parsed = iface.parseLog(log);
+                  if (parsed?.name === 'ProyectoCreado') {
+                    const idExtraido = Number(parsed.args?.id ?? parsed.args?.[0]);
+                    if (Number.isInteger(idExtraido) && idExtraido > 0) {
+                      idProyecto = idExtraido;
+                      break;
+                    }
+                  }
+                } catch {
+                  // Log malformado o no decodificable
+                }
               }
             }
+
+            if (idProyecto === null) {
+              return {
+                estado: 'confirmada_sin_evento',
+                status: 1,
+                bloque: Number(receipt.blockNumber),
+                idProyecto: null,
+                hash: hashNorm,
+              };
+            }
+
             return {
               estado: 'confirmada',
               status: 1,

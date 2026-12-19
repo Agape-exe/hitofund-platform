@@ -345,6 +345,11 @@ function mostrarEstadoIncierto(txHash) {
                 );
                 if (check.estado === "confirmada" && check.proyectoId) {
                     await mostrarReciboConfirmado(check.proyectoId, check.txHash, enlaceTransaccion(check.txHash));
+                } else if (check.estado === "confirmada_sin_evento") {
+                    renderPendiente(
+                        "La transacción fue confirmada en la blockchain (status 1), pero no se encontró un evento ProyectoCreado válido de HitoFund. " +
+                        "Verifica el resultado en Etherscan; no se permite volver a publicar."
+                    );
                 } else if (check.estado === "revertida") {
                     receiptEl.hidden = true;
                     mostrarErroresUI(["La transacción anterior fue revertida en la blockchain. Puedes corregir e intentarlo nuevamente."], {});

@@ -532,11 +532,12 @@ export function crearAdaptadorMock(opciones = {}) {
       const eventosTx = motor.e.eventos.filter((/** @type {any} */ ev) => String(ev.hashTx).toLowerCase() === hashLimpio);
       if (eventosTx.length > 0) {
         const evCreado = eventosTx.find((/** @type {any} */ ev) => ev.nombre === 'ProyectoCreado');
+        const idProyecto = evCreado?.idProyecto ?? null;
         return {
-          estado: 'confirmada',
+          estado: idProyecto ? 'confirmada' : 'confirmada_sin_evento',
           status: 1,
           bloque: eventosTx[0].bloque,
-          idProyecto: evCreado?.idProyecto ?? null,
+          idProyecto,
           hash: hashLimpio,
         };
       }

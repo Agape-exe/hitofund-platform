@@ -121,14 +121,29 @@ export function crearControladorPublicacion() {
             }
             try {
                 const res = await obtenerEstadoTxFn(txHash);
-                if (res?.estado === "confirmada" && Number(res.status) === 1) {
+                if (res?.estado === "confirmada" && Number(res.status) === 1 && Number.isInteger(res.idProyecto) && res.idProyecto > 0) {
                     estado = "confirmada";
-                    proyectoId = res.idProyecto ?? proyectoId;
+                    proyectoId = res.idProyecto;
                     return {
                         encontrado: true,
                         estado: "confirmada",
                         txHash,
                         proyectoId,
+                        puedeReintentar: false
+                    };
+                }
+                if (
+                    res?.estado === "confirmada_sin_evento" ||
+                    (res?.estado === "confirmada" && Number(res.status) === 1)
+                ) {
+                    // Transacción confirmada (status === 1), pero sin ProyectoCreado válido de HitoFund:
+                    // mantener bloqueo ('incierta') y txHash sin inventar idProyecto ni permitir duplicados.
+                    return {
+                        encontrado: true,
+                        estado: "confirmada_sin_evento",
+                        estadoTx: "confirmada_sin_evento",
+                        txHash,
+                        proyectoId: null,
                         puedeReintentar: false
                     };
                 }

@@ -564,3 +564,48 @@ test("AUD-3-02: Mock y controlador distinguen pendiente, status 1, status 0, des
     const historialDespues = await adapter.obtenerHistorial();
     assert.equal(historialDespues.length, historialAntes.length);
 });
+
+test("AUD-4-02 / AUD-4-03: status 1 sin evento ProyectoCreado bloquea republicación y mantiene compatibilidad Mock", async () => {
+    const adapter = crearAdaptadorMock({
+        almacenamiento: almacenamientoEnMemoria(),
+        ahoraReal: () => 1800000000
+    });
+    await adapter.simulacion.cambiarCuenta(EJECUTOR);
+    await adapter.conectar();
+    const HASH_SIN_EVENTO = "0x" + "ee".repeat(32);
+
+    // Prueba 8: status === 1 sin evento ProyectoCreado mantiene el envío bloqueado y conserva el hash
+    adapter.simulacion.simularEstadoTransaccion(HASH_SIN_EVENTO, {
+        estado: "confirmada_sin_evento",
+        status: 1,
+        bloque: 200,
+        idProyecto: null
+    });
+
+    const ctrl = crearControladorPublicacion();
+    await ctrl.publicar(async (alEnviar) => {
+        alEnviar(HASH_SIN_EVENTO);
+        throw new Error("timeout");
+    });
+    assert.equal(ctrl.puedeEnviar(), false);
+
+    const resSinEvento = await ctrl.consultarEstadoPendiente((h) => adapter.obtenerEstadoTransaccion(h));
+    assert.equal(resSinEvento.estado, "confirmada_sin_evento");
+    assert.equal(resSinEvento.puedeReintentar, false);
+    assert.equal(resSinEvento.proyectoId, null);
+    assert.equal(ctrl.puedeEnviar(), false);
+    assert.equal(ctrl.obtenerEstado().txHash, HASH_SIN_EVENTO);
+
+    const segundoIntento = await ctrl.publicar(async () => ({ idProyecto: 999 }));
+    assert.equal(segundoIntento.bloqueado, true);
+
+    // Prueba 9: Compatibilidad Mock cuando existe evento distinto de ProyectoCreado en ese txHash
+    adapter.simulacion.simularEstadoTransaccion(HASH_SIN_EVENTO, null);
+    let hashFaucet = "";
+    await adapter.solicitarFaucet({ alEnviar: (h) => { hashFaucet = h; } });
+    assert.ok(hashFaucet, "solicitarFaucet debe emitir hashTx en el mock");
+    const estadoMockSinProyecto = await adapter.obtenerEstadoTransaccion(hashFaucet);
+    assert.equal(estadoMockSinProyecto.estado, "confirmada_sin_evento");
+    assert.equal(estadoMockSinProyecto.status, 1);
+    assert.equal(estadoMockSinProyecto.idProyecto, null);
+});
