@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Encargo · HitoFund</title>
+    <link rel="stylesheet" href="../shared/styles/hitofund.css">
+    <link rel="stylesheet" href="../shared/styles/financiador.css">
+</head>
+<body>
+    <div id="hf-header-root"></div>
+
+    <main class="hf-container">
+        <p class="hf-small"><a href="./index.html">← Mis encargos</a></p>
+        <div class="hf-page-header">
+            <div>
+                <h1 class="hf-page-title" id="encargo-titulo">Encargo</h1>
+                <p class="hf-page-subtitle" id="encargo-subtitulo"></p>
+            </div>
+        </div>
+
+        <div id="encargo-resultado" class="hf-alert" role="status" hidden></div>
+        <div id="encargo-contenido">
+            <p class="hf-muted">Cargando el encargo…</p>
+        </div>
+    </main>
+
+    <script type="module" src="./js/proyecto-asignado.js"></script>
+</body>
+</html>
