@@ -354,6 +354,10 @@ a:hover {
     text-decoration: none;
 }
 
+.hf-btn[hidden] {
+    display: none;
+}
+
 .hf-btn:hover {
     text-decoration: none;
 }
