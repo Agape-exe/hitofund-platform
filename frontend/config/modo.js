@@ -9,4 +9,4 @@
  * Cambia solo esta línea para pasar de un modo a otro.
  * @type {'mock' | 'blockchain'}
  */
-export const MODO = 'mock';
+export const MODO = 'blockchain';
