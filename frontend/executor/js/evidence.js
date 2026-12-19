@@ -1,26 +1,20 @@
-import { api, ETIQUETAS_ESTADO_HITO } from "../../shared/api/index.js";
-import { calcularHashDetallado } from "../../shared/evidence/hash.js";
+import { api, comoHitoFundError, ETIQUETAS_ESTADO_HITO } from "../../shared/api/index.js";
+import { calcularHashDetallado, validarTamanoArchivo } from "../../shared/evidence/hash.js";
 import { formatearMontoToken } from "../../shared/evidence/money.js";
 import {
     puedePresentarEvidencia,
     validarEnlaceDrive,
     esHashBytes32Valido
 } from "../../shared/evidence/validation.js";
+import { escapeHtml } from "../../shared/evidence/html.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import {
     CLASES_ESTADO_HITO,
     ahoraCadena,
     obtenerProyectoConHitos,
-    cargarMetadatos
+    cargarMetadatos,
+    enlaceTransaccion
 } from "./interfaz-ejecutor.js";
-
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
 
 let proyectoActual = null;
 let indiceHitoActual = 0;
@@ -49,7 +43,8 @@ async function cargarContexto() {
     try {
         proyectoActual = await obtenerProyectoConHitos(id);
     } catch (err) {
-        setBanner("danger", escapeHtml(err.message));
+        console.error("[HitoFund]", err);
+        setBanner("danger", escapeHtml(comoHitoFundError(err).mensaje));
         formEl.hidden = true;
         return;
     }
@@ -121,32 +116,47 @@ async function manejarSeleccionArchivo(e) {
         return;
     }
 
+    const tamanoCheck = validarTamanoArchivo(archivo);
+    if (!tamanoCheck.valido) {
+        boxEl.hidden = true;
+        errEl.textContent = tamanoCheck.motivo;
+        return;
+    }
+
     try {
         const res = await calcularHashDetallado(archivo);
         hashCalculado = res.hash;
         document.getElementById("ev-hash-value").textContent = res.hash;
+        const mbTexto = (res.tamanoBytes / (1024 * 1024)).toFixed(2);
         document.getElementById("ev-file-meta").textContent =
-            `Archivo: ${archivo.name} · ${res.tamanoBytes.toLocaleString("es-PE")} bytes` +
+            `Archivo: ${archivo.name} · ${res.tamanoBytes.toLocaleString("es-PE")} bytes (${mbTexto} MiB)` +
             (res.vacio ? " (ADVERTENCIA: el archivo está vacío, 0 bytes)" : "");
         boxEl.className = res.vacio ? "hf-alert hf-alert-warning" : "hf-alert hf-alert-success";
         boxEl.hidden = false;
     } catch (err) {
+        console.error("[HitoFund]", err);
+        hashCalculado = null;
         boxEl.hidden = true;
-        errEl.textContent = err.message;
+        errEl.textContent = comoHitoFundError(err).mensaje;
     }
 }
 
 function sincronizarEnlaceDrive() {
     const input = document.getElementById("ev-drive-url");
     const link = document.getElementById("ev-open-drive");
+    const errUrl = document.getElementById("err-url");
     const url = input.value.trim();
     const res = validarEnlaceDrive(url);
     if (res.valido) {
         link.href = url;
         link.removeAttribute("aria-disabled");
+        errUrl.textContent = res.advertencia || "";
+        errUrl.style.color = res.advertencia ? "var(--warning)" : "";
     } else {
         link.href = "#";
         link.setAttribute("aria-disabled", "true");
+        errUrl.textContent = "";
+        errUrl.style.color = "";
     }
 }
 
@@ -177,7 +187,8 @@ async function manejarEnvioEvidencia(e) {
 
     const confirmar = window.confirm(
         `¿Confirmas ${evaluacion.esReenvio ? "reenviar" : "presentar"} la evidencia del Hito #${indiceHitoActual + 1}?\n` +
-        `Hash SHA-256: ${hashCalculado}`
+        `Hash SHA-256: ${hashCalculado}` +
+        (resEnlace.advertencia ? `\n\nAVISO: ${resEnlace.advertencia}` : "")
     );
     if (!confirmar) return;
 
@@ -187,7 +198,17 @@ async function manejarEnvioEvidencia(e) {
     btn.innerHTML = `<span class="hf-spinner"></span> Esperando confirmación...`;
 
     try {
-        const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado);
+        const res = await api.presentarEvidencia(proyectoActual.id, indiceHitoActual, enlace, hashCalculado, {
+            alEnviar: (hash) => {
+                const urlTx = enlaceTransaccion(hash);
+                setBanner(
+                    "info",
+                    `<strong>Transacción enviada — pendiente de confirmación...</strong><br>` +
+                    `Hash: <span class="hf-mono">${escapeHtml(hash)}</span>` +
+                    (urlTx ? ` · <a href="${escapeHtml(urlTx)}" target="_blank" rel="noopener noreferrer">Ver en Etherscan</a>` : "")
+                );
+            }
+        });
         const evento = res.eventos.find((ev) => ev.nombre === "EvidenciaPresentada");
         const receipt = document.getElementById("ev-receipt");
         receipt.hidden = false;
@@ -201,7 +222,8 @@ async function manejarEnvioEvidencia(e) {
         `;
         await cargarContexto();
     } catch (err) {
-        setBanner("danger", escapeHtml(err.message));
+        console.error("[HitoFund]", err);
+        setBanner("danger", escapeHtml(comoHitoFundError(err).mensaje));
         btn.disabled = false;
         btn.textContent = textoPrevio;
     }

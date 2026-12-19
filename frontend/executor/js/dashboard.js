@@ -1,5 +1,6 @@
 import {
     api,
+    comoHitoFundError,
     ETIQUETAS_CATEGORIA,
     ETIQUETAS_ESTADO_PROYECTO,
     ESTADOS_PROYECTO,
@@ -7,17 +8,9 @@ import {
 } from "../../shared/api/index.js";
 import { formatearMontoToken, sumarMontos } from "../../shared/evidence/money.js";
 import { puedePresentarEvidencia } from "../../shared/evidence/validation.js";
+import { escapeHtml } from "../../shared/evidence/html.js";
 import { renderizarHeader } from "../../shared/navigation/header.js";
 import { CLASES_ESTADO_PROYECTO, ahoraCadena } from "./interfaz-ejecutor.js";
-
-function escapeHtml(texto) {
-    return String(texto ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
 
 function calcularPorcentaje(parteStr, totalStr) {
     const parte = BigInt(parteStr || "0");
@@ -179,8 +172,9 @@ async function renderizarDashboard() {
 }
 
 function mostrarErrorCarga(err) {
+    console.error("[HitoFund]", err);
     document.getElementById("projects-container").innerHTML = `
-        <div class="hf-alert hf-alert-danger" style="grid-column: 1 / -1;">${escapeHtml(err.message)}</div>
+        <div class="hf-alert hf-alert-danger" style="grid-column: 1 / -1;">${escapeHtml(comoHitoFundError(err).mensaje)}</div>
     `;
 }
 
