@@ -35,7 +35,7 @@ function crearProveedorMock({ chainId = "0xaa36a7", cuentas = [EJECUTOR] } = {})
     };
 }
 
-function crearEthersMock({ modoFallo = null } = {}) {
+function crearEthersMock({ modoFallo = null, logsCreacion, alConsultarTotal = () => {} } = {}) {
     class FakeInterface {
         parseLog(log) { return log._parsed ?? null; }
     }
@@ -45,7 +45,7 @@ function crearEthersMock({ modoFallo = null } = {}) {
     }
     class FakeContract {
         async balanceOf() { return 5000_000000n; }
-        async totalProyectos() { return 1n; }
+        async totalProyectos() { alConsultarTotal(); return 42n; }
         async obtenerProyecto(id) {
             return {
                 id,
@@ -91,7 +91,8 @@ function crearEthersMock({ modoFallo = null } = {}) {
                     status: 1,
                     blockNumber: 12345,
                     hash: TX_HASH,
-                    logs: [{
+                    logs: logsCreacion ?? [{
+                        address: CONTRATO_DEMO,
                         _parsed: {
                             name: "ProyectoCreado",
                             args: { id: 1n, ejecutor: EJECUTOR, verificador: VERIFICADOR, meta: 2400_000000n, categoria: 1n }
@@ -125,6 +126,38 @@ function crearEthersMock({ modoFallo = null } = {}) {
         Interface: FakeInterface
     });
 }
+
+const DATOS_CREACION = {
+    titulo: "Test", categoria: "Social", verificador: VERIFICADOR, meta: 1000n,
+    fechaLimiteAceptacion: 1800010000, fechaLimiteFinanciacion: 1800020000, plazoRevision: 86400,
+    metadatosURI: "https://example.com/metadata.json", metadatosHash: HASH_DEMO
+};
+const HITOS_CREACION = [{ entregable: "H1", monto: 1000n, fechaLimite: 1800030000 }];
+
+test("Riesgo 1: crearProyecto conserva el hash si el recibo confirmado carece de ProyectoCreado", async () => {
+    const prov = crearProveedorMock();
+    let consultasTotal = 0;
+    let hashEnviado;
+    const api = crearAdaptadorBlockchain({
+        obtenerProveedor: () => prov,
+        ethers: crearEthersMock({ logsCreacion: [], alConsultarTotal: () => { consultasTotal++; } }),
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO }
+    });
+
+    await assert.rejects(() => api.crearProyecto(DATOS_CREACION, HITOS_CREACION, {
+        alEnviar: (hash) => { hashEnviado = hash; }
+    }), (error) => {
+        assert.equal(error.origen, "adaptador");
+        assert.equal(error.hash, TX_HASH);
+        assert.match(error.mensaje, /ProyectoCreado/);
+        assert.ok(error.mensaje.includes(TX_HASH));
+        assert.match(error.mensaje, /Etherscan/);
+        return true;
+    });
+    assert.equal(hashEnviado, TX_HASH);
+    assert.equal(consultasTotal, 0);
+});
 
 test("Adaptador blockchain sin direcciones desplegadas informa NO_IMPLEMENTADO sin simular éxito", async () => {
     const prov = crearProveedorMock({ cuentas: [] });

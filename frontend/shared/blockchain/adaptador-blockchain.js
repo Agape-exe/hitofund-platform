@@ -788,7 +788,15 @@ export function crearAdaptadorBlockchain(opciones = {}) {
         opcionesTx
       );
       const evCreado = res.eventos.find((e) => e.nombre === 'ProyectoCreado');
-      const id = evCreado?.datos?.id ?? Number(await contract.totalProyectos());
+      const id = evCreado?.datos?.id;
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        throw Object.assign(new HitoFundError({
+          codigo: 'DESCONOCIDO',
+          origen: 'adaptador',
+          mensaje: `La transacción ${res.hash} se confirmó, pero falta un evento ProyectoCreado válido. ` +
+            'Verifica el recibo en Etherscan antes de volver a publicar.',
+        }), { hash: res.hash });
+      }
       return { ...res, id };
     },
 
