@@ -10,6 +10,7 @@ import {
   ERRORES_CONTRATO, errorDesdeMotivo, TOKEN, HASH_CERO, CATEGORIAS, FORMATO_HASH,
 } from '../../frontend/shared/api/index.js';
 import { crearAdaptadorMock } from '../../frontend/shared/mocks/adaptador-mock.js';
+import { crearAdaptadorBlockchain } from '../../frontend/shared/blockchain/adaptador-blockchain.js';
 import { almacenamientoEnMemoria, serializar, deserializar } from '../../frontend/shared/mocks/almacenamiento.js';
 import {
   CUENTAS as C, PROYECTOS as P, ARCHIVOS, enlaceArchivo, VERSION_DATOS, SALDO_INICIAL_FINANCIADOR,
@@ -829,7 +830,11 @@ grupo('Modo, interfaz y errores', () => {
   });
 
   prueba('modo blockchain: error claro por falta de dirección desplegada', async () => {
-    const api = crearApi('blockchain');
+    const api = verificarAdaptador(crearAdaptadorBlockchain({
+      contratos: { hitoFund: '', token: '', bloqueDespliegue: 0, rpcLectura: '' },
+      obtenerProveedor: () => null,
+      almacenamiento: almacenamientoEnMemoria(),
+    }));
     igual([api.modo, api.simulacion], ['blockchain', null]);
     const error = await falla(api.obtenerProyecto(1), 'NO_IMPLEMENTADO');
     verdadero(error instanceof HitoFundError, 'es HitoFundError');

@@ -13,12 +13,12 @@
 import { RED_ESPERADA } from '../shared/api/contrato.js';
 
 export const CONTRATOS_SEPOLIA = Object.freeze({
-  /** Dirección del contrato HitoFund desplegado en Sepolia (pendiente despliegue M02). */
-  hitoFund: '',
-  /** Dirección del token HitoFundToken (htPEN) desplegado en Sepolia (pendiente despliegue M02). */
-  token: '',
-  /** Bloque inicial para consultar eventos históricos sin exceder límites de RPC. */
-  bloqueDespliegue: 0,
+  /** Dirección del contrato HitoFund desplegado en Sepolia. */
+  hitoFund: '0xfbe48fb32a04aa7bd0c1eebf58d5256a749fa572',
+  /** Dirección del token HitoFundToken (htPEN) desplegado en Sepolia. */
+  token: '0xb1ec85d9d298562bdd0bf8113d59ab3c3531621f',
+  /** Bloque de despliegue del token, punto de partida del historial de ambos contratos. */
+  bloqueDespliegue: 12369819,
   /** Máximo de bloques por consulta eth_getLogs / queryFilter en RPC públicos. */
   maxRangoBloques: 10000,
   /** Concurrencia máxima de llamadas RPC paralelas en lecturas por lotes. */

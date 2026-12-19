@@ -448,7 +448,8 @@ test("Adaptador blockchain detecta cambios de cuenta y de red", async () => {
     const api = crearAdaptadorBlockchain({
         obtenerProveedor: () => prov,
         ethers: crearEthersMock(),
-        almacenamiento: crearStorageMemoria()
+        almacenamiento: crearStorageMemoria(),
+        contratos: { hitoFund: CONTRATO_DEMO, token: TOKEN_DEMO, rpcLectura: "https://rpc.example" }
     });
 
     const cuentas = [];
