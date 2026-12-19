@@ -12,7 +12,7 @@ import { renderizarHeader } from "./header.js";
 
 /**
  * @param {{
- *   activa: 'inicio'|'catalogo'|'aportes'|'ejecutor',
+ *   activa: 'inicio'|'catalogo'|'aportes'|'ejecutor'|'verificador',
  *   raiz?: string,
  *   onCambioCuenta?: () => void
  * }} opciones
@@ -25,7 +25,8 @@ export function montarCabecera({ activa, raiz = "../", onCambioCuenta }) {
         { clave: "inicio", texto: "Inicio", href: `${raiz}index.html` },
         { clave: "catalogo", texto: "Catálogo", href: `${raiz}catalog/index.html` },
         { clave: "aportes", texto: "Mis aportes", href: `${raiz}funder/index.html` },
-        { clave: "ejecutor", texto: "Ejecutor", href: `${raiz}executor/index.html` }
+        { clave: "ejecutor", texto: "Ejecutor", href: `${raiz}executor/index.html` },
+        { clave: "verificador", texto: "Verificador", href: `${raiz}verifier/index.html` }
     ];
 
     return renderizarHeader(contenedor, {

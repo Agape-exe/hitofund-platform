@@ -22,7 +22,7 @@ import {
     urlSegura
 } from "../../catalog/js/comun.js";
 import { accionesEncargo, conflictoIntereses, ejecutarAccion } from "./encargos.js";
-import { estadoRevision } from "./revision.js";
+import { estadoRevision, puedeCancelarPorVencimiento } from "./revision.js";
 import { montarCabeceraVerificador, pintarEstado, revisarAcceso } from "./comun-verificador.js";
 
 const idProyecto = Number(new URLSearchParams(location.search).get("id"));
@@ -109,9 +109,20 @@ function bloqueAcciones(p, permitidas) {
         </section>`;
 }
 
-/** Acceso a la revisión, solo para el verificador designado y con un hito en revisión. */
-function bloqueRevision(p, cuenta, ahora) {
+/**
+ * Acceso a la revisión, solo para el verificador designado: con un hito en revisión, o con el
+ * plazo de entrega vencido (desde ahí se puede cancelar el proyecto).
+ */
+function bloqueRevision(p, cuenta, ahora, puedeCancelar) {
     const { caso, indice, limite } = estadoRevision({ proyecto: p, hitos: p.hitos, cuenta, ahora });
+    if (caso === "sin-revision" && puedeCancelar) {
+        return `
+            <section class="hf-card">
+                <h2 class="hf-section-title" style="margin-top: 0;">Hito ${indice + 1}: plazo de entrega vencido</h2>
+                <p class="hf-small hf-muted">No hay una entrega presentada. Puedes cancelar el proyecto.</p>
+                <a class="hf-btn hf-btn-secondary" href="./review.html?id=${p.id}">Ver cancelación</a>
+            </section>`;
+    }
     if (caso !== "abierta" && caso !== "vencida") return "";
     return `
         <section class="hf-card">
@@ -185,13 +196,14 @@ async function dibujar() {
         return;
     }
 
-    let p, aportes, ahora, metadatos;
+    let p, aportes, ahora, metadatos, puedeCancelar;
     try {
         p = await obtenerProyectoConHitos(idProyecto);
-        [aportes, ahora, metadatos] = await Promise.all([
+        [aportes, ahora, metadatos, puedeCancelar] = await Promise.all([
             api.obtenerAportes(p.id),
             ahoraCadena(),
-            cargarMetadatos(p)
+            cargarMetadatos(p),
+            puedeCancelarPorVencimiento(api, p, acceso.cuenta)
         ]);
     } catch (error) {
         if (turno === lectura) pintarEstado(elContenido, "error", { error, reintentar: dibujar });
@@ -226,7 +238,7 @@ async function dibujar() {
                 </section>
             </div>
             <div class="hf-stack" style="min-width: 0;">
-                ${bloqueRevision(p, acceso.cuenta, ahora)}
+                ${bloqueRevision(p, acceso.cuenta, ahora, puedeCancelar)}
                 ${bloqueAcciones(p, accionesEncargo({ proyecto: p, cuenta: acceso.cuenta, ahora }))}
                 <section class="hf-card">
                     <h2 class="hf-section-title" style="margin-top: 0;">Datos del encargo</h2>

@@ -30,11 +30,13 @@ export {
     MAX_PLAZO_REVISION_SEGUNDOS,
     MAX_HORIZONTE_SEGUNDOS,
     HOSTS_GOOGLE_DRIVE,
+    HOST_GIST_RAW,
     DIRECCION_CERO,
     HASH_CERO,
     esDireccionEthereumValida,
     esHashBytes32Valido,
     validarEnlaceDrive,
+    validarEnlaceMetadatos,
     aTimestampSegundos,
     validarProyectoYHitos,
     puedePresentarEvidencia

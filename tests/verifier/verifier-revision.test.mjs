@@ -18,12 +18,14 @@ globalThis.localStorage ??= {
 globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
 const {
     aprobarRevision,
+    cancelarPorVencimiento,
     comprobarIntegridad,
     criterioVerificado,
     estadoRevision,
     faltaParaAprobar,
     instantanea,
     motivoValido,
+    puedeCancelarPorVencimiento,
     rechazarRevision
 } = await import("../../frontend/verifier/js/revision.js");
 
@@ -220,4 +222,78 @@ test("El requisito pendiente lleva un mensaje para la pantalla", () => {
     const falta = faltaParaAprobar({ hashArchivo: null, hashRegistrado: ARCHIVOS.evidencias.robotHito1.hash });
     assert.equal(falta.codigo, "HASH_NO_COINCIDE");
     assert.ok(falta.mensaje.length > 0);
+});
+
+// ---------------------------------------------------------------------------
+// Cancelación por vencimiento
+// ---------------------------------------------------------------------------
+
+async function puedeCancelar(api) {
+    const { proyecto, cuenta } = await leer(api);
+    return puedeCancelarPorVencimiento(api, proyecto, cuenta);
+}
+
+/** Pasa el último segundo del plazo de revisión de la entrega sembrada. */
+async function vencerRevision(api) {
+    const { proyecto, hitos, ahora } = await leer(api);
+    const limite = hitos[proyecto.hitoActual].fechaEnvio + proyecto.plazoRevision;
+    await api.simulacion.adelantarTiempo(limite - ahora + 1);
+}
+
+test("Cancelar: con la revisión vigente no se ofrece ni se firma", async () => {
+    const api = await crearMock();
+    assert.equal(await puedeCancelar(api), false);
+    await assert.rejects(cancelarPorVencimiento(api, ID), conCodigo("SIN_CAUSAL_CANCELACION"));
+    await sinCambios(api);
+});
+
+test("Cancelar: con la revisión vencida el verificador cancela y queda el saldo por reembolsar", async () => {
+    const api = await crearMock();
+    await vencerRevision(api);
+    assert.equal(await puedeCancelar(api), true);
+
+    let enviada = "";
+    const tx = await cancelarPorVencimiento(api, ID, { alEnviar: (hash) => { enviada = hash; } });
+    assert.equal(tx.hash, enviada);
+
+    const p = await api.obtenerProyecto(ID);
+    assert.equal(p.estado, "Cancelado");
+    assert.equal(p.saldoReembolsable, p.recaudado - p.pagado);
+    assert.equal(await puedeCancelar(api), false);
+    await assert.rejects(cancelarPorVencimiento(api, ID), conCodigo("NO_CANCELABLE"));
+});
+
+test("Cancelar: también cuando vence el plazo del hito sin entrega vigente", async () => {
+    const api = await crearMock();
+    const { proyecto, hitos } = await leer(api);
+    await rechazarRevision(api, { id: ID, vista: instantanea(proyecto, hitos), motivo: "Falta el informe." });
+    assert.equal(await puedeCancelar(api), false);
+
+    await api.simulacion.adelantarTiempo(hitos[0].fechaLimite - await api.obtenerTiempo() + 1);
+    assert.equal(await puedeCancelar(api), true);
+    await cancelarPorVencimiento(api, ID);
+    assert.equal((await api.obtenerProyecto(ID)).estado, "Cancelado");
+});
+
+test("Cancelar: solo lo ofrece y lo firma el verificador designado", async () => {
+    const api = await crearMock();
+    await vencerRevision(api);
+    for (const cuenta of [CUENTAS.ejecutor1, CUENTAS.financiadorA, CUENTAS.visitante]) {
+        await usarCuenta(api, cuenta);
+        assert.equal(await puedeCancelar(api), false, cuenta);
+        await assert.rejects(cancelarPorVencimiento(api, ID), conCodigo("SOLO_VERIFICADOR"));
+    }
+    await api.desconectar();
+    await assert.rejects(cancelarPorVencimiento(api, ID), conCodigo("BILLETERA_NO_CONECTADA"));
+    assert.equal((await api.obtenerProyecto(ID)).estado, "EnEjecucion");
+});
+
+test("Cancelar: si se rechaza la firma no cambia nada y se puede reintentar", async () => {
+    const api = await crearMock();
+    await vencerRevision(api);
+    api.simulacion.rechazarSiguienteFirma();
+    await assert.rejects(cancelarPorVencimiento(api, ID), conCodigo("FIRMA_RECHAZADA"));
+    assert.equal((await api.obtenerProyecto(ID)).estado, "EnEjecucion");
+    await cancelarPorVencimiento(api, ID);
+    assert.equal((await api.obtenerProyecto(ID)).estado, "Cancelado");
 });

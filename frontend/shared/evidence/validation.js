@@ -20,6 +20,8 @@ export const MAX_PLAZO_REVISION_DIAS = 90;
 export const MAX_PLAZO_REVISION_SEGUNDOS = MAX_PLAZO_REVISION_DIAS * 86400;
 export const MAX_HORIZONTE_SEGUNDOS = 5 * 365 * 86400;
 export const HOSTS_GOOGLE_DRIVE = Object.freeze(["drive.google.com", "docs.google.com"]);
+/** Host de la URL "Raw" de un GitHub Gist, donde se publican los metadatos. */
+export const HOST_GIST_RAW = "gist.githubusercontent.com";
 
 /**
  * Valida formato de dirección Ethereum (0x + 40 caracteres hexadecimales).
@@ -74,6 +76,41 @@ export function validarEnlaceDrive(enlace) {
     } catch {
         return { valido: false, esDrive: false, motivo: "El enlace ingresado no es una URL válida." };
     }
+}
+
+/**
+ * Valida el enlace del JSON de metadatos. Las pantallas lo descargan desde el navegador para
+ * comprobar su SHA-256, y eso funciona con la URL "Raw" de un GitHub Gist, pero no con Google
+ * Drive (CORS). Un enlace HTTPS distinto se acepta con una advertencia.
+ *
+ * @param {string} enlace
+ * @returns {{ valido: boolean, esGistRaw: boolean, motivo?: string, advertencia?: string|null }}
+ */
+export function validarEnlaceMetadatos(enlace) {
+    const rechazo = (motivo) => ({ valido: false, esGistRaw: false, motivo });
+    const limpio = String(enlace || "").trim();
+    if (!limpio) return rechazo("El enlace de los metadatos es obligatorio.");
+
+    let url;
+    try {
+        url = new URL(limpio);
+    } catch {
+        return rechazo("El enlace ingresado no es una URL válida.");
+    }
+    if (url.username || url.password) return rechazo("El enlace no debe incluir credenciales embebidas.");
+    if (url.protocol !== "https:") return rechazo("El enlace debe utilizar protocolo seguro https://.");
+
+    const host = url.hostname.toLowerCase();
+    const esGistRaw = host === HOST_GIST_RAW;
+    let advertencia = null;
+    if (host === "gist.github.com") {
+        advertencia = `Ese es el enlace de la página del Gist, no del archivo. Pulsa "Raw" y pega la URL que empieza por https://${HOST_GIST_RAW}/.`;
+    } else if (HOSTS_GOOGLE_DRIVE.includes(host)) {
+        advertencia = "El verificador no podrá leer los criterios desde Google Drive. Publica el JSON en un Gist y pega su URL \"Raw\".";
+    } else if (!esGistRaw) {
+        advertencia = `El enlace no es la URL "Raw" de un Gist (https://${HOST_GIST_RAW}/...). Comprueba que el verificador pueda leer los criterios.`;
+    }
+    return { valido: true, esGistRaw, advertencia };
 }
 
 /**

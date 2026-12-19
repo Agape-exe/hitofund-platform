@@ -129,14 +129,18 @@
                 <span class="hf-field-error" data-error-for="hitosSuma"></span>
             </section>
 
-            <!-- Sección 3: Metadatos JSON, SHA-256 y Google Drive -->
+            <!-- Sección 3: Metadatos JSON, SHA-256 y GitHub Gist -->
             <section class="hf-form-section">
-                <h2 class="hf-section-title">3. Metadatos JSON, huella SHA-256 y Google Drive</h2>
-                <p class="hf-help" style="margin-top: 0;">
-                    1) Genera el JSON exacto de metadatos y calcula su SHA-256 mediante Web Crypto API.
-                    2) Descarga el archivo JSON y súbelo manualmente a Google Drive.
-                    3) Pega el enlace compartido de Drive sin modificar el JSON generado.
-                    <em>Nota: El hash verifica la integridad de los bytes, pero no garantiza la veracidad del contenido ni la disponibilidad futura del enlace.</em>
+                <h2 class="hf-section-title">3. Metadatos JSON, huella SHA-256 y GitHub Gist</h2>
+                <ol class="hf-help" style="margin-top: 0;">
+                    <li>Genera el JSON exacto de metadatos y calcula su SHA-256 mediante Web Crypto API.</li>
+                    <li>Descarga el archivo. No lo abras ni lo edites: si cambia un solo byte, el hash deja de coincidir.</li>
+                    <li>En la carpeta de la descarga, publícalo con <code>gh gist create hitofund-metadata.json</code>.</li>
+                    <li>Abre el Gist, pulsa <strong>Raw</strong> y pega aquí esa URL (<code>https://gist.githubusercontent.com/...</code>).</li>
+                </ol>
+                <p class="hf-help">
+                    <strong>Cualquiera que tenga el enlace puede leer el archivo: usa solo datos ficticios.</strong>
+                    <em>El hash verifica la integridad de los bytes, pero no garantiza la veracidad del contenido ni la disponibilidad futura del enlace.</em>
                 </p>
 
                 <div class="hf-actions-row" style="margin-bottom: 1rem;">
@@ -144,7 +148,7 @@
                         Generar metadatos JSON y calcular SHA-256
                     </button>
                     <button type="button" id="btn-download-metadata" class="hf-btn hf-btn-secondary" disabled>
-                        Descargar metadata.json
+                        Descargar hitofund-metadata.json
                     </button>
                 </div>
 
@@ -160,8 +164,8 @@
                 </div>
 
                 <div class="hf-field">
-                    <label class="hf-label" for="metadatosURI">Enlace compartido de Google Drive del archivo metadata.json *</label>
-                    <input id="metadatosURI" name="metadatosURI" class="hf-input" type="url" placeholder="https://drive.google.com/file/d/.../view?usp=sharing" required>
+                    <label class="hf-label" for="metadatosURI">URL "Raw" del Gist con los metadatos *</label>
+                    <input id="metadatosURI" name="metadatosURI" class="hf-input" type="url" placeholder="https://gist.githubusercontent.com/usuario/.../raw/.../hitofund-metadata.json" required>
                     <span class="hf-field-error" data-error-for="metadatosURI"></span>
                 </div>
             </section>

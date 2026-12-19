@@ -12,7 +12,7 @@ import {
     MAX_HITOS,
     MIN_HITOS,
     aTimestampSegundos,
-    validarEnlaceDrive,
+    validarEnlaceMetadatos,
     validarProyectoYHitos,
     debeInvalidarMetadatosPorCuenta,
     construirConfirmacionProyecto
@@ -400,7 +400,7 @@ async function manejarPublicacion(e) {
             }
 
             const enlaceUri = document.getElementById("metadatosURI").value.trim();
-            const resEnlace = validarEnlaceDrive(enlaceUri);
+            const resEnlace = validarEnlaceMetadatos(enlaceUri);
             if (!resEnlace.valido) {
                 errores.push(resEnlace.motivo);
                 erroresPorCampo.metadatosURI = resEnlace.motivo;

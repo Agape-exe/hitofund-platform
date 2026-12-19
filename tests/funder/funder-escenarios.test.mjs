@@ -327,9 +327,20 @@ test("Hitos: orden, rol y datos obligatorios", async () => {
     await como(api, CUENTAS.verificador1);
 });
 
-// Pendiente del módulo 5 (verificador): hoy el simulador acepta rechazar un hito con el motivo vacío
-// (solo comprueba que sea texto). La pantalla del verificador debe exigir un motivo no vacío.
-test.todo("Rechazar un hito sin motivo debería fallar");
+// Como el contrato, el simulador solo exige que el motivo no esté vacío. La pantalla del
+// verificador además descarta los motivos hechos solo de espacios (tests/verifier).
+test("Rechazar un hito sin motivo debería fallar", async () => {
+    const api = nuevoMock();
+    const id = await proyectoAbierto(api);
+    await aportar(api, CUENTAS.financiadorA, id, "1000");
+    await presentar(api, id, 0);
+    await como(api, CUENTAS.verificador1);
+    assert.equal(await codigo(() => api.rechazarHito(id, "")), "MOTIVO_OBLIGATORIO");
+    const [hito] = await api.obtenerHitos(id);
+    assert.equal(hito.estado, "EnRevision", "el hito no debe cambiar");
+    await api.rechazarHito(id, "Falta el informe.");
+    assert.equal((await api.obtenerHitos(id))[0].estado, "Rechazado");
+});
 
 test("Cancelar con revisión vigente falla; sin respuesta del verificador se habilita", async () => {
     const api = nuevoMock();
